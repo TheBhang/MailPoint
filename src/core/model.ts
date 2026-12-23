@@ -13,12 +13,12 @@ export const pickModel = (s: AiStatus, wanted: string) => { const have = s.model
 export const AI_LIMIT = 5000
 const same = 'Zachovej jazyk původního textu, význam, jména, čísla, data a členění na odstavce.'
 const ASK: Record<string, string> = {
-  fix: `Oprav v textu pravopis, gramatiku, překlepy a interpunkci. Doplň chybějící diakritiku. Neměň styl ani slova, která jsou správně. ${same}`,
+  fix: `Oprav v textu pravopis, gramatiku, překlepy a interpunkci. Pozor na shodu přísudku s podmětem: „mohly by jste“ je správně „mohli byste“. Doplň chybějící diakritiku. Neměň styl ani slova, která jsou správně. ${same}`,
   rephrase: `Přeformuluj text, aby byl plynulejší a srozumitelnější. ${same}`,
-  longer: `Rozepiš text podrobněji a zdvořileji, asi na dvojnásobek. Nevymýšlej si nová fakta, termíny ani sliby. ${same}`,
+  longer: `Rozepiš text podrobněji a zdvořileji, asi na dvojnásobek. Piš běžnou přirozenou češtinou, ne úředně. Nevymýšlej si nová fakta, důvody, termíny ani sliby. ${same}`,
   shorter: `Zkrať text zhruba na polovinu a nech všechno podstatné. ${same}`,
-  formal: `Uprav text do formálního, zdvořilého tónu s vykáním. ${same}`,
-  friendly: `Uprav text do přátelského, neformálního tónu. ${same}`,
+  formal: `Uprav text do formálního, zdvořilého tónu s vykáním. Pozdrav „Ahoj“ nebo „Čau“ změň na „Dobrý den“. Nepřidávej nová fakta. ${same}`,
+  friendly: `Uprav text do přátelského, neformálního tónu. Tykání nebo vykání nech stejné jako v původním textu. ${same}`,
   en: 'Přelož text do přirozené angličtiny. Zachovej jména, čísla a členění na odstavce.',
   de: 'Přelož text do přirozené němčiny. Zachovej jména, čísla a členění na odstavce.',
   cs: 'Přelož text do přirozené češtiny. Zachovej jména, čísla a členění na odstavce.',

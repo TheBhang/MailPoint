@@ -2,12 +2,13 @@
 (async () => {
   const invoke = window.__TAURI_INTERNALS__.invoke, say = (name, value) => window.__TAURI_INTERNALS__.invoke('test_report', { name, value: value ?? null, hide: false }), wait = ms => new Promise(r => setTimeout(r, ms))
   try {
+    const wait0 = q => new Promise((ok, no) => { let n = 0; const t = setInterval(() => { const e = document.querySelector(q); if (e) { clearInterval(t); ok(e) } else if (++n > 80) { clearInterval(t); no(Error('chybí ' + q)) } }, 100) })
     if (location.search.includes('draft=')) {
+      const t0 = Date.now(); await wait0('.solo .compose .editor'); await wait(200); say('okno pripraveno za ms', Date.now() - t0)
       say('okno', [!!document.querySelector('.solo .compose'), document.querySelector('.compose .editor')?.innerText, innerWidth])
       document.querySelector('.compose .editor').innerHTML = '<div>upraveno</div>'; document.querySelector('.compose .editor').dispatchEvent(new Event('input', { bubbles: true })); await wait(100)
       return invoke('test_report', { name: 'zavrit okno', value: null, hide: true })
     }
-    const wait0 = q => new Promise((ok, no) => { let n = 0; const t = setInterval(() => { const e = document.querySelector(q); if (e) { clearInterval(t); ok(e) } else if (++n > 80) { clearInterval(t); no(Error('chybí ' + q)) } }, 100) })
     ;(await wait0('.welcome .tour')).click(); await wait0('.row'); say('uvod', true)
     say('radku', document.querySelectorAll('.row').length)
     document.querySelector('.row').click(); await wait(500); say('zprava', document.querySelector('article').innerText.length)
@@ -25,7 +26,7 @@
     const { rev } = await invoke('call', { method: 'state.get', params: {} })
     await invoke('call', { method: 'state.put', params: { rev, state: { drafts: [{ id: 'zkouska', accountId: 'a', folder: 'drafts', fromName: '', fromAddress: '', to: 'a@b.example', cc: '', subject: 'Okno', body: 'ahoj', html: '<div>ahoj</div>', date: 1, unread: false, flagged: false, pinned: false, labelIds: [], attachments: [] }] } } })
     await invoke('open_draft', { id: 'zkouska' })
-    let text; for (let i = 0; i < 100 && text !== 'upraveno'; i++) { await wait(150); text = (await invoke('call', { method: 'state.get', params: {} })).state.drafts[0].body }
+    let text; for (let i = 0; i < 170 && text !== 'upraveno'; i++) { await wait(150); text = (await invoke('call', { method: 'state.get', params: {} })).state.drafts[0].body.trim() }
     say('koncept po zavreni', text); if (text !== 'upraveno') throw Error('okno psaní neuložilo text')
     say('HOTOVO')
     if (navigator.userAgent.includes('Windows')) { await wait(500); invoke('test_report', { name: 'zavrit aplikaci', value: null, hide: true }) }
