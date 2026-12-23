@@ -3,7 +3,7 @@ import { Bold, CalendarClock, ChevronDown, Eraser, FileText, Signature, Image, I
 import { fmtDateTime, fold, recipientsOk, splitList, validRecipients } from './core/store'
 import { textToHtml } from './core/html'
 import type { Message } from './core/types'
-import { AiMenu, AiPanel, type EditorApi, type Job } from './Ai'
+import { EditMenu, EditPanel, type EditorApi, type Job } from './Edits'
 import { FONTS } from './core/options'
 import { HtmlMail } from './Mail'
 import { cleanHtml, laterTimes, Menu, Modal, toInput, useStore } from './ui'
@@ -115,11 +115,11 @@ export function Compose() {
       <div className="tools"><div className="split primary"><button disabled={s.ui.sending} title="⌘/Ctrl + Enter" onClick={() => send()}><Send size={18} /><span>{s.ui.sending ? 'Odesílám…' : 'Odeslat'}</span></button>
         {s.live && <Menu title="Odeslat později" className="arrow" items={[...laterTimes().map(([label, t]) => ({ label: `Odeslat: ${label.toLowerCase()}`, run: () => send(t) })), { label: 'Vlastní čas…', run: () => setLater(toInput(Date.now() + 86_400_000)) }]}><ChevronDown size={15} /></Menu>}</div>
         <button className="big" title="Přidat přílohu" onClick={() => picker.current?.click()}><Paperclip size={18} /><span>Příloha</span></button><input ref={picker} data-files type="file" multiple hidden onChange={e => { void attach([...e.target.files ?? []]); e.target.value = '' }} />
-        <AiMenu api={api} m={m} start={j => { setJob(undefined); setTimeout(() => setJob(j)) }} />
+        <EditMenu api={api} id={m.id} start={j => { setJob(undefined); setTimeout(() => setJob(j)) }} />
         <Menu title="Podpis" className="big" items={[...(s.data.signatures ?? []).map(x => ({ label: x.name, run: () => s.putSignature(m.id, x) })), { label: 'Bez podpisu', run: () => s.putSignature(m.id) }, { label: 'Upravit podpisy…', run: () => s.openPage('signatures') }]}><Signature size={18} /><span>Podpis</span></Menu>
         <Menu title="Vložit šablonu" className="big" items={[...s.templates.map(t => ({ label: t.title, run: () => insert(textToHtml(s.fill(t, m))) })), { label: 'Upravit šablony…', run: () => s.openPage('templates') }]}><FileText size={18} /><span>Šablona</span></Menu>
         <button className="big last" aria-label="Zahodit koncept" title="Zahodit koncept" onClick={() => { if (!s.solo) s.set({ composeId: undefined }); s.discard(m.id) }}><Trash2 size={18} /></button></div>
-      {job && <AiPanel job={job} api={api} close={() => setJob(undefined)} />}
+      {job && <EditPanel job={job} api={api} close={() => setJob(undefined)} />}
       <label>Od<select value={m.accountId} onChange={e => s.setSender(m.id, e.target.value)}>{s.data.accounts.map(a => <option key={a.id} value={a.id}>{a.address}</option>)}</select>
         {!copy && <button type="button" className="more" onClick={() => setCopy(true)}>Kopie</button>}</label>
       {m.sendAt && <p className="later"><CalendarClock size={14} />Odejde {fmtDateTime(m.sendAt)}, až tohle okno zavřeš.<button type="button" className="btn small" onClick={() => put({ sendAt: undefined })}>Zrušit odeslání</button></p>}

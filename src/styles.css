@@ -232,13 +232,14 @@ summary{color:var(--dim);margin-bottom:8px}
 .solo{position:fixed;inset:0;display:flex}
 .solo .compose,.solo .compose:not(.min){position:static;transform:none;flex:1;width:auto;height:auto;border:0;border-radius:0;box-shadow:none;background:var(--panel)}
 .solo .compose>.inner{max-width:none!important}
-.tools{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--ctl);flex-wrap:wrap}
+.tools{display:flex;align-items:center;gap:2px;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--ctl);flex-wrap:wrap}
 .tools .split{height:40px!important;border-radius:8px!important}
-.tools .split button{font-size:14px;padding:0 15px!important}
+.tools .split button{font-size:14px;padding:0 13px!important}
+.tools .split{margin-right:4px}
 .tools .split .arrow{padding:0 9px!important}
 .tools .split button span{display:inline!important}
 .tools .split svg{display:inline!important}
-.big{display:flex;align-items:center;gap:8px;height:40px;padding:0 13px;border-radius:8px;font-size:14px;white-space:nowrap}
+.big{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px;border-radius:8px;font-size:14px;white-space:nowrap}
 .tools .big:hover{background:var(--hover)}
 .tools .last{margin-left:auto;color:var(--dim)}
 .compose .format .icon{width:36px;height:36px}
@@ -250,14 +251,15 @@ summary{color:var(--dim);margin-bottom:8px}
 .ai header .icon{margin-left:auto}
 .ai form{display:flex;gap:8px;padding:0 12px 10px}
 .ai form input{flex:1;min-width:0;height:36px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);padding:0 10px}
+.settings progress{width:100%;accent-color:var(--ink)}
+.settings a.btn{text-decoration:none}
 .ai .out{overflow-y:auto;white-space:pre-wrap;padding:4px 14px 10px;line-height:1.5;user-select:text;-webkit-user-select:text}
 .ai mark{background:var(--on);color:inherit;border-radius:3px;padding:0 2px;font-weight:600}
 .ai p{padding:0 14px 8px}
 .ai footer{display:flex;gap:8px;padding:0 12px 12px}
 .ai footer:empty{display:none}
-.settings progress{width:100%;accent-color:var(--ink)}
-.settings a.btn{text-decoration:none}
-.settings a.btn.primary{color:var(--acctext)}
+.ai:focus{outline:0}
+.ai .unsure{text-decoration:underline wavy var(--bad,#e5484d);text-underline-offset:3px;font:inherit;padding:0}
 .settings .grow{flex:1}
 [data-size=large] .icon:not(.compose .icon){width:34px;height:34px}
 [data-size=large] .icon svg{width:19px;height:19px}

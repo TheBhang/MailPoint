@@ -40,6 +40,14 @@ describe('Odeslání se zdržením', () => {
     const three = await start(one.w.state), told = vi.fn(); three.s.remind = told; three.s.outbox(at + 1000); await new Promise(r => setTimeout(r, 20))
     expect(three.w.sent).toHaveLength(0); expect(told).toHaveBeenCalled(); expect(three.s.message(id)).toBeTruthy()
   })
+  it('po spuštění počká na uložené přílohy', async () => {
+    const one = await start(), id = draft(one.s), at = Date.now() + 1000
+    one.s.setFiles(id, [file]); one.s.send(id, false, at); await one.s.syncState(true)
+    const w = await start(one.w.state), s = new Store(); let tries = 0
+    s.vault = { put: async () => {}, all: async () => { s.outbox(at + 5000); if (!tries++) throw new Error('zaneprázdněno'); return [[id, [file]]] } }
+    await s.connect(w.backend); s.outbox(at + 5000)
+    await vi.waitFor(() => expect(w.w.sent).toHaveLength(1)); expect(w.w.sent[0].files).toEqual([file])
+  })
   it('při chybě zůstane koncept a sama se neopakuje; otevřený koncept čeká', async () => {
     const { s, w } = await start(), id = draft(s); w.fail = true
     s.send(id, false, Date.now() + 1000); s.set({ composeId: id }); s.outbox(Date.now() + 2000); expect(s.message(id)!.sendAt).toBeTruthy()

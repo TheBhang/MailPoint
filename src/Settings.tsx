@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Settings as Gear, Sparkles, Signature as Sign, Tag, Trash2, Upload, X } from 'lucide-react'
+import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Settings as Gear, SpellCheck, Signature as Sign, Tag, Trash2, Upload, X } from 'lucide-react'
 import { Accounts } from './Accounts'
 import { Editor } from './Compose'
-import { MODELS, pickModel, type AiStatus } from './core/ai'
+import { MODELS, pickModel, type AiStatus } from './core/model'
 import { FONTS, OPTIONS, type Options } from './core/options'
 import type { Dialog } from './core/store'
 import { uid } from './core/types'
@@ -15,7 +15,7 @@ declare const __VERSION__: string
 type Page = Exclude<Dialog, 'commands'>
 export const PAGES: [Page, string, typeof Gear, string?][] = [
   ['settings', 'Obecné', Gear], ['look', 'Motiv a barvy', Palette], ['accounts', 'Účty', CircleUser],
-  ['read', 'Seznam a čtení', BookOpen, 'Pošta'], ['write', 'Psaní a odesílání', PenLine], ['signatures', 'Podpisy', Sign], ['templates', 'Šablony', FileText], ['ai', 'AI pomocník', Sparkles], ['rules', 'Pravidla', ListChecks], ['labels', 'Štítky', Tag],
+  ['read', 'Seznam a čtení', BookOpen, 'Pošta'], ['write', 'Psaní a odesílání', PenLine], ['signatures', 'Podpisy', Sign], ['templates', 'Šablony', FileText], ['words', 'Úpravy textu', SpellCheck], ['rules', 'Pravidla', ListChecks], ['labels', 'Štítky', Tag],
   ['notify', 'Oznámení', Bell, 'Ostatní'], ['calendar', 'Kalendář', CalendarDays], ['keys', 'Klávesové zkratky', Keyboard], ['backup', 'Záloha nastavení', Archive], ['about', 'O aplikaci', Info],
 ]
 
@@ -107,25 +107,32 @@ function Templates() {
   </>
 }
 const gb = (n: number) => `${(n / 1e9).toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} GB`
-function AiPage() {
-  const s = useStore(), [st, setSt] = useState<AiStatus>(), [error, setError] = useState(''), [test, setTest] = useState('')
+function Model() {
+  const s = useStore(), [st, setSt] = useState<AiStatus>(), [error, setError] = useState('')
   const load = () => s.backend?.call<AiStatus>('ai.status').then(setSt, e => setError(String(e.message ?? e)))
   useEffect(() => { void load(); const t = setInterval(load, 1500); return () => clearInterval(t) }, [])
-  if (!s.backend) return <p>AI funguje v aplikaci MailPoint. Tady běží jen ukázka.</p>
+  if (!s.backend) return null
   const pull = (model: string) => { setError(''); s.backend!.call('ai.pull', { model }).then(() => { s.setOpt('aiModel', model); void load() }, e => { setError(String(e.message ?? e)); void load() }) }
-  const model = st && pickModel(st, s.opt('aiModel')), missing = MODELS.filter(m => !st?.models.some(x => x.name === m.id))
-  const trial = () => { setTest('Zkouším…'); const t = Date.now(); s.backend!.call<{ text: string }>('ai.run', { model, system: 'Oprav pravopis. Vrať jen opravenou větu.', text: 'Včera jsme se sešly s klukama a domluvily termín.' }).then(r => setTest(`${r.text} (${((Date.now() - t) / 1000).toFixed(1).replace('.', ',')} s)`), e => setTest(String(e.message ?? e))) }
+  const name = (id: string) => MODELS.find(m => m.id === id)?.name ?? id
   return <>
-    <p>AI při psaní opraví pravopis, přeformuluje, prodlouží, zkrátí nebo přeloží text a napíše zprávu podle zadání. Běží zdarma přímo v tomto počítači a text se nikam neposílá.</p>
-    <h3>1. Program Ollama</h3>
-    <div className="line"><span className="grow">{!st ? 'Zjišťuji…' : st.running ? 'Běží.' : 'Neběží, nebo není nainstalovaný. Je zdarma. Po instalaci ho spusť a tahle stránka ho sama najde.'}</span>{st && !st.running && <a className="btn primary" href="https://ollama.com/download" target="_blank" rel="noreferrer">Stáhnout Ollamu</a>}</div>
-    <h3>2. Jazykový model</h3>
-    {st?.pull ? <><div className="line"><span className="grow">Stahuji {MODELS.find(m => m.id === st.pull!.model)?.name ?? st.pull.model}{st.pull.total > 0 && `: ${gb(st.pull.done)} z ${gb(st.pull.total)}`}</span><button className="btn" onClick={() => void s.backend!.call('ai.stop', { what: 'pull' })}>Zastavit</button></div><progress max={st.pull.total || undefined} value={st.pull.total ? st.pull.done : undefined} /></>
-      : <>{!!st?.models.length && <Row name="Používat"><select value={model} onChange={e => s.setOpt('aiModel', e.target.value)}>{st.models.map(m => <option key={m.name} value={m.name}>{MODELS.find(x => x.id === m.name)?.name ?? m.name} ({gb(m.size)})</option>)}</select></Row>}
-        {missing.map(m => <div className="set" key={m.id}><span>{m.name}<small>{m.note}</small></span><button className="btn" disabled={!st?.running} onClick={() => pull(m.id)}><Download size={14} />Stáhnout {m.size}</button></div>)}</>}
+    <h3>Jazykový model (volitelné)</h3>
+    <p className="dim">Všechno výše funguje i bez něj. S modelem jde navíc text překládat, psát podle zadání a volněji přeformulovat. Běží zdarma v tomto počítači a text se nikam neposílá.</p>
+    {st && !st.running && <div className="line"><span className="grow">Nejdřív je potřeba bezplatný program Ollama. Po spuštění ho tahle stránka sama najde.</span><a className="btn" href="https://ollama.com/download" target="_blank" rel="noreferrer">Stáhnout Ollamu</a></div>}
+    {st?.pull ? <><div className="line"><span className="grow">Stahuji {name(st.pull.model)}{st.pull.total > 0 && `: ${gb(st.pull.done)} z ${gb(st.pull.total)}`}</span><button className="btn" onClick={() => void s.backend!.call('ai.stop', { what: 'pull' })}>Zastavit</button></div><progress max={st.pull.total || undefined} value={st.pull.total ? st.pull.done : undefined} /></>
+      : st?.running && <>{st.models.length > 0 && <Row name="Používat"><select value={pickModel(st, s.opt('aiModel'))} onChange={e => s.setOpt('aiModel', e.target.value)}>{st.models.map(m => <option key={m.name} value={m.name}>{name(m.name)} ({gb(m.size)})</option>)}</select></Row>}
+        {MODELS.filter(m => !st.models.some(x => x.name === m.id)).map(m => <div className="set" key={m.id}><span>{m.name}<small>{m.note}</small></span><button className="btn" onClick={() => pull(m.id)}><Download size={14} />Stáhnout {m.size}</button></div>)}</>}
     {error && <p className="error">{error}</p>}
-    {model && !st?.pull && <footer><span className="grow dim" role="status">{test}</span><button className="btn" onClick={trial}>Vyzkoušet</button></footer>}
-    <p className="dim">AI se může splést. Výsledek vždy nejdřív uvidíš a do zprávy se vloží, až ho potvrdíš. Podtrhávání překlepů funguje i bez AI.</p>
+  </>
+}
+function Words() {
+  const s = useStore(), [word, setWord] = useState(''), list = s.learned, clean = word.trim()
+  return <>
+    <p>Tlačítko Úpravy v okně psaní opraví překlepy, háčky, čárky a mezery. Umí i text přeformulovat, prodloužit, zkrátit nebo změnit jeho tón.</p>
+    <p className="dim">Pracuje podle českého slovníku a pravidel přímo v aplikaci. Chybu, která sama dává správné slovo, nepozná, třeba „mohly“ místo „mohli“.</p>
+    <h3>Vlastní slova</h3>
+    <form className="line" onSubmit={e => { e.preventDefault(); s.learn(clean, true); setWord('') }}><input className="grow" aria-label="Nové slovo" placeholder="Jméno, značka, odborný výraz…" value={word} onChange={e => setWord(e.target.value)} /><button className="btn" disabled={!/^\p{L}+$/u.test(clean)}><Plus size={14} />Přidat</button></form>
+    {list.map(w => <div className="line" key={w}><span className="grow">{w}</span><button className="icon" aria-label={`Odebrat ${w}`} onClick={() => s.learn(w, false)}><Trash2 size={15} /></button></div>)}
+    <Model />
   </>
 }
 function Notices() {
@@ -179,9 +186,10 @@ function About() {
   const s = useStore()
   return <><div className="line"><img src="/icon.svg" alt="" width="64" height="64" /><div><h2>MailPoint</h2><p className="dim">Verze {__VERSION__}</p></div></div>
     {s.live && <p>Účty: {s.data.accounts.length}, stažené zprávy: {s.data.messages.filter(m => m.folder !== 'drafts').length.toLocaleString('cs-CZ')}</p>}
-    <p className="dim">Pošta je uložená v tomto počítači a hesla v systémové klíčence. MailPoint se spojuje jen s tvými poštovními servery, případně s přihlášením Microsoftu. Když povolíš obrázky z internetu, stáhnou se ze serverů odesílatele.</p></>
+    <p className="dim">Pošta je uložená v tomto počítači a hesla v systémové klíčence. MailPoint se spojuje jen s tvými poštovními servery, případně s přihlášením Microsoftu. Když povolíš obrázky z internetu, stáhnou se ze serverů odesílatele.</p>
+    <p className="dim">Český slovník pro Hunspell: Petr Kolář, Miroslav Pošta a další, licence GNU GPL 2.</p></>
 }
-const BODY: Record<Page, () => ReactNode> = { settings: General, look: LookPage, accounts: Accounts, read: Reading, write: Writing, signatures: Signatures, templates: Templates, ai: AiPage, rules: Rules, labels: Labels, notify: Notices, calendar: CalendarPage, keys: KeysPage, backup: Backup, about: About }
+const BODY: Record<Page, () => ReactNode> = { settings: General, look: LookPage, accounts: Accounts, read: Reading, write: Writing, signatures: Signatures, templates: Templates, words: Words, rules: Rules, labels: Labels, notify: Notices, calendar: CalendarPage, keys: KeysPage, backup: Backup, about: About }
 
 export function Settings({ page }: { page: Page }) {
   const s = useStore(), Body = BODY[page], close = () => s.set({ dialog: undefined }), name = PAGES.find(p => p[0] === page)![1]

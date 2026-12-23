@@ -1,6 +1,6 @@
 import type { Message, Template } from './types'
 
-/** Výtah zprávy podle jednoduchých pravidel, bez AI; rozhraní to uživateli říká. Úpravy textu modelem jsou v ai.ts. */
+/** Výtah zprávy podle jednoduchých pravidel, bez AI; rozhraní to uživateli říká. */
 export function summarize(m: Message): string[] {
   const sentences = m.body.split('\n').filter(l => l.trim() && !l.startsWith('>'))
     .flatMap(l => l.replace(/([.!?])\s+(?=\p{Lu})/gu, '$1\n').split('\n')).map(s => s.trim()).filter(s => s.length > 12)

@@ -24,7 +24,7 @@ export const validRecipients = (s: string) => {
 export const recipientsOk = (m: Message) => { const all = [m.to, m.cc, m.bcc ?? ''].filter(x => x.trim()); return all.length > 0 && all.every(validRecipients) }
 
 /** Vše kromě seznamu příkazů jsou stránky nastavení. */
-export type Dialog = 'commands' | 'settings' | 'look' | 'accounts' | 'signatures' | 'templates' | 'ai' | 'read' | 'write' | 'notify' | 'calendar' | 'rules' | 'labels' | 'keys' | 'backup' | 'about'
+export type Dialog = 'commands' | 'settings' | 'look' | 'accounts' | 'signatures' | 'templates' | 'words' | 'read' | 'write' | 'notify' | 'calendar' | 'rules' | 'labels' | 'keys' | 'backup' | 'about'
 export interface UI {
   section: 'mail' | 'calendar' | 'tasks'
   view: View; selection: string[]; search: string; filter: Filter
@@ -68,6 +68,8 @@ export class Store {
   solo?: string
   /** Koncepty otevřené ve vlastních oknech; hlavní okno je zatím neodesílá. */
   windows = new Set<string>()
+  /** Odesílat jde až po načtení uložených příloh. */
+  private filesReady = false
   private fileJob: Promise<unknown> = Promise.resolve()
   private hits?: { q: string; ids: Set<string> }
   private searchTimer?: ReturnType<typeof setTimeout>
@@ -800,7 +802,7 @@ export class Store {
   /** Odešle zprávy, jejichž čas nastal. Otevřený koncept počká na zavření. */
   outbox(now = Date.now()): void {
     clearTimeout(this.outTimer)
-    if (!this.live || this.solo) return
+    if (!this.live || this.solo || !this.filesReady) return
     const queue = this.data.messages.filter(m => m.folder === 'drafts' && m.sendAt && m.id !== this.ui.composeId && !this.windows.has(m.id)).sort((a, b) => a.sendAt! - b.sendAt!), m = queue[0]
     if (!m || this.ui.sending) return
     if (m.sendAt! > now) { this.outTimer = setTimeout(() => this.outbox(), Math.min(m.sendAt! - now, 60_000)); return }
@@ -820,7 +822,11 @@ export class Store {
     this.set({})
   }
   private async restoreFiles() {
-    const saved = await this.vault?.all().catch(() => []) ?? []
+    this.filesReady = false
+    // Úložiště může být hned po spuštění ještě zaneprázdněné.
+    let saved: [string, OutFile[]][] = []
+    for (let i = 0; i < 4; i++) try { saved = await this.vault?.all() ?? []; break } catch { await new Promise(r => setTimeout(r, 300)) }
+    this.filesReady = true
     for (const [id, files] of saved) if (this.message(id)?.folder === 'drafts') this.files.set(id, files); else void this.vault!.put(id, []).catch(() => {})
   }
 
@@ -844,6 +850,10 @@ export class Store {
   replySignatureOwn(accountId: string) { return !!this.data.options?.some(o => o.id === `sign:reply:${accountId}`) }
   muted(accountId: string) { return !!this.data.options?.some(o => o.id === `mute:${accountId}`) }
   setMuted(accountId: string, on: boolean) { this.putOption(`mute:${accountId}`, on || undefined) }
+  /** Slova, která si uživatel přidal do slovníku. */
+  get learned() { return (this.data.options ?? []).filter(o => o.id.startsWith('word:')).map(o => o.id.slice(5)).sort((a, b) => a.localeCompare(b, 'cs')) }
+  known(word: string) { return !!this.data.options?.some(o => o.id === `word:${word}` || o.id === `word:${word.toLowerCase()}`) }
+  learn(word: string, on: boolean) { this.putOption(`word:${word}`, on || undefined) }
   /** Dřívější textový podpis účtu se jednou převede na nový. */
   private upgradeSignatures() {
     for (const a of this.data.accounts) {

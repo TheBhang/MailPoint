@@ -2,6 +2,7 @@
 mod ai;
 mod imap;
 mod oauth;
+mod spell;
 pub mod vault;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -151,6 +152,7 @@ impl Engine {
             }
             "state.get" => self.state_get(),
             "state.put" => self.state_put(p["rev"].as_i64().context("Chybí verze")?, &p["state"]),
+            "spell.check" => { let words: Vec<String> = serde_json::from_value(p["words"].clone())?; Ok(tokio::task::spawn_blocking(move || spell::check(&words)).await?) }
             "ai.status" => self.ai.status().await,
             "ai.pull" => self.ai.download(&text("model")?).await,
             "ai.run" => self.ai.run(&text("model")?, &text("system")?, &text("text")?).await,

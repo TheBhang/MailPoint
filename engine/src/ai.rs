@@ -1,4 +1,4 @@
-//! Úpravy textu místním modelem přes Ollamu. Text nikdy neopustí počítač: adresa je pevná.
+//! Volitelné úpravy textu místním modelem přes Ollamu. Text nikdy neopustí počítač: adresa je pevná.
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{sync::Mutex, time::Duration};
@@ -46,7 +46,7 @@ impl Ai {
     pub async fn run(&self, model: &str, system: &str, text: &str) -> Result<Value> {
         let ask = async {
             let r = self.http()?.post(format!("{}/api/chat", self.base)).timeout(Duration::from_secs(300)).json(&json!({
-                "model": model, "stream": false, "think": false, "keep_alive": "10m", "options": { "temperature": 0.2, "num_ctx": 12288, "num_predict": 4096 },
+                "model": model, "stream": false, "think": false, "keep_alive": "10m", "options": { "temperature": 0.2, "num_ctx": 8192, "num_predict": 3000 },
                 "messages": [{ "role": "system", "content": system }, { "role": "user", "content": text }],
             })).send().await.map_err(|e| anyhow::anyhow!(if e.is_timeout() { "AI neodpověděla do pěti minut. Zkus kratší text." } else { "Ollama neběží. Spusť ji a zkus to znovu." }))?;
             let v: Value = r.json().await.context("Ollama vrátila nečitelnou odpověď")?;

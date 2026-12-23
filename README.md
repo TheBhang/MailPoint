@@ -32,10 +32,10 @@ Více → Motiv a barvy. Každý motiv má jiné rozložení i ovládání a pam
 - Odeslání jde vzít zpět (výchozí je 5 sekund) nebo naplánovat šipkou u tlačítka Odeslat. V naplánovaný čas musí MailPoint běžet, jinak zpráva odejde po dalším spuštění.
 - Záloha nastavení neobsahuje zprávy ani hesla.
 
-## AI pomocník
+## Úpravy textu
 
-Tlačítko AI při psaní opraví pravopis, přeformuluje, prodlouží, zkrátí nebo přeloží označený text (bez označení celou zprávu) a umí napsat zprávu podle zadání. Výsledek se vloží až po potvrzení.
-Model běží v počítači přes [Ollamu](https://ollama.com/download), text nikam neodchází a nic to nestojí. Nastavení → AI pomocník stáhne model: Gemma 4 (6,1 GB, 16 GB paměti) nebo menší Gemma 3 (3,3 GB, 8 GB paměti).
+Tlačítko Úpravy při psaní opraví chyby, nebo text přeformuluje, prodlouží, zkrátí či změní jeho tón. Bere označený text, bez označení celou zprávu, a výsledek vloží až po potvrzení.
+Funguje podle českého slovníku a pravidel přímo v aplikaci, bez jazykového modelu. V Nastavení → Úpravy textu jde volitelně přidat malý místní model přes Ollamu (EuroLLM 1 GB nebo Gemma 3 3,3 GB), který navíc překládá a píše podle zadání. Slovník `engine/dict` má licenci GNU GPL 2, na což je potřeba myslet při šíření aplikace.
 
 ## Přechod z eM Clientu
 
