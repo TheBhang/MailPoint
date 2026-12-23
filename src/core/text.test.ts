@@ -24,6 +24,10 @@ describe('Úpravy textu', () => {
     expect(r.open).toEqual({ Novak: ['Novák'], xyzq: ['xyz', 'xyl'] })
     expect((await fix('xyzq', check, w => w === 'xyzq')).open).toEqual({}); expect((await fix('to je', check, undefined, false)).text).toBe('to je')
   })
+  it('dvě tečky a den v týdnu', async () => {
+    expect((await fix('pošlu to do patku ..prosím o kontrolu', async () => ({}))).text).toBe('Pošlu to do pátku. Prosím o kontrolu')
+    expect((await fix('Počkej... pak uvidíme.', async () => ({}))).text).toBe('Počkej... pak uvidíme.')
+  })
   it('správný text nechá být', async () => {
     for (const t of ['Přijdu, i když prší, protože musím.', 'Schůzka 23. prosince v 8.30 (např. u nás) platí.', 'To je věc, o které jsme mluvili, a bez níž to nejde.', 'Web www.a.cz a cena 1.500,50 Kč :-)', 'Dům, ve kterém bydlím, se prodal.', 'Udělám to, jen když budu moct.', 'Díky! Ozvu se...', 'Tak, že to půjde.', 'a) první, b) druhý'.replace('a)', 'A)')]) expect((await fix(t, check)).text).toBe(t)
   })
@@ -34,6 +38,7 @@ describe('Úpravy textu', () => {
     expect(rephrase('Také pošlu fakturu, protože je potřeba ji zaplatit. Proto, že to spěchá.')).toBe('Rovněž zašlu fakturu, jelikož je třeba ji zaplatit. Proto, že to spěchá.')
     const run = (id: string, t: string) => TASKS.find(x => x.id === id)!.run!(t)
     expect(run('formal', 'Ahoj, díky moc za info. Jo, mrknu na to.')).toBe('Dobrý den, velice děkuji za informace. Ano, podívám se na to.')
+    expect(run('friendly', 'Dobrý den, vážený pane Nováku, děkuji.')).toBe('Ahoj, díky.')
     expect(run('friendly', 'Dobrý den, děkuji. S pozdravem')).toBe('Ahoj, díky. Měj se hezky')
   })
 })

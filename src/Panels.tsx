@@ -79,12 +79,12 @@ export function Rules() {
       <div className="line"><input type="checkbox" aria-label="Zapnuto" checked={r.enabled} onChange={e => put(r.id, { enabled: e.target.checked })} /><input aria-label="Název pravidla" value={r.name} onChange={e => put(r.id, { name: e.target.value })} />
         <button className="icon" aria-label={`Smazat pravidlo ${r.name}`} onClick={() => s.change({ rules: s.data.rules.filter(x => x.id !== r.id) })}><Trash2 size={16} /></button></div>
       <div className="line">Když <select aria-label="Pole" value={r.field} onChange={e => put(r.id, { field: e.target.value as Rule['field'] })}><option value="sender">odesílatel</option><option value="subject">předmět</option><option value="body">text</option></select> obsahuje <input aria-label="Hledaný text" value={r.contains} onChange={e => put(r.id, { contains: e.target.value })} /></div>
-      <div className="line"><select aria-label="Štítek" value={r.labelId ?? ''} onChange={e => put(r.id, { labelId: e.target.value || undefined })}><option value="">Bez štítku</option>{s.data.labels.map(l => <option key={l.id} value={l.id}>Štítek: {l.name}</option>)}</select>
+      <div className="line">Pak <select aria-label="Štítek" value={r.labelId ?? ''} onChange={e => put(r.id, { labelId: e.target.value || undefined })}><option value="">Bez štítku</option>{s.data.labels.map(l => <option key={l.id} value={l.id}>Štítek: {l.name}</option>)}</select>
         <select aria-label="Přesun" value={r.moveTo ?? ''} onChange={e => put(r.id, { moveTo: e.target.value || undefined })}><option value="">Nepřesouvat</option>{(['archive', 'spam', 'trash'] as Role[]).map(f => <option key={f} value={f}>Přesunout: {FOLDERS[f]}</option>)}{s.data.folders?.filter(f => f.key.startsWith('x:')).map(f => <option key={f.accountId + f.key} value={`${f.accountId}|${f.key}`}>{s.account(f.accountId)?.name}: {f.title}</option>)}</select>
-        <label className="inline"><input type="checkbox" checked={r.markRead} onChange={e => put(r.id, { markRead: e.target.checked })} />Přečtené</label><label className="inline"><input type="checkbox" checked={r.flag} onChange={e => put(r.id, { flag: e.target.checked })} />Příznak</label></div>
+        <label className="inline"><input type="checkbox" checked={r.markRead} onChange={e => put(r.id, { markRead: e.target.checked })} />Jako přečtené</label><label className="inline"><input type="checkbox" checked={r.flag} onChange={e => put(r.id, { flag: e.target.checked })} />S příznakem</label></div>
     </fieldset>)}
-    <footer><button className="btn" onClick={() => s.change({ rules: [...s.data.rules, { id: uid(), name: 'Nové pravidlo', enabled: true, field: 'sender', contains: '', markRead: false, flag: false }] })}><Plus size={14} />Přidat pravidlo</button>
-      <button className="btn primary" onClick={() => s.applyRulesToInbox()}>Použít na doručené</button></footer>
+    <footer><button className={`btn${s.data.rules.length ? '' : ' primary'}`} onClick={() => s.change({ rules: [...s.data.rules, { id: uid(), name: 'Nové pravidlo', enabled: true, field: 'sender', contains: '', markRead: false, flag: false }] })}><Plus size={14} />Přidat pravidlo</button>
+      {s.data.rules.length > 0 && <button className="btn primary" onClick={() => s.applyRulesToInbox()}>Použít na doručené</button>}</footer>
   </>
 }
 

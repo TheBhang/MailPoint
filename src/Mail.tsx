@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive, ArrowLeft, CalendarPlus, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Inbox, Printer,
-  ListChecks, Mail as MailIcon, MailOpen, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, Sparkles, Star, Tag, Trash2, X, Zap,
+  ListChecks, Mail as MailIcon, MailOpen, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, ListTree, Star, Tag, Trash2, X, Zap,
 } from 'lucide-react'
 import { summarize } from './core/assistant'
 import { ROWS } from './core/options'
@@ -264,7 +264,7 @@ export function MessageList() {
           <span className="end"><time title={m.sendAt ? 'Kdy zpráva odejde' : undefined}>{m.sendAt ? `Odejde ${fmtDateTime(m.sendAt)}` : m.snoozedUntil ? fmtDateTime(m.snoozedUntil) : shortDate(m)}</time><span className="marks">
             {m.attachments.length > 0 && <Paperclip size={12} />}{m.flagged && <Flag size={12} className="flag" />}{m.pinned && <Pin size={12} />}
             {m.labelIds.map(l => <Tag key={l} size={12} style={{ color: s.label(l)?.color, fill: s.label(l)?.color }} />)}
-            <Dot color={s.account(m.accountId)?.color ?? '#888'} /></span></span>
+            {s.data.accounts.length > 1 && <Dot color={s.account(m.accountId)?.color ?? '#888'} />}</span></span>
           {(style === 'clean' || style === 'focus') && <span className="quick" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
             <button className="icon" tabIndex={-1} title="Archivovat" aria-label={`Archivovat: ${m.subject}`} onClick={() => s.move([m.id], 'archive', false)}><Archive size={16} /></button>
             <button className="icon" tabIndex={-1} title={m.unread ? 'Označit jako přečtené' : 'Označit jako nepřečtené'} aria-label={`Přečtené: ${m.subject}`} onClick={() => s.toggle([m.id], 'unread')}>{m.unread ? <MailOpen size={16} /> : <MailIcon size={16} />}</button>
@@ -278,14 +278,21 @@ export function MessageList() {
   </section>
 }
 
+/** Písma z Outlooku, která na Macu chybí, by prohlížeč nahradil patkovým. */
+const FALLBACK = ['Calibri', 'Aptos', 'Segoe UI'].map(f => `@font-face{font-family:"${f}";src:local("${f}"),local("Helvetica Neue"),local("Arial")}`).join('')
+/** Dlouhý seznam příjemců se sbalí, ať nezabere půl okna. */
+function People({ list }: { list: string }) {
+  const all = list.split(/,\s*/), [open, setOpen] = useState(false)
+  return <>{open || all.length <= 4 ? list : <>{all.slice(0, 3).join(', ')} <button className="more" onClick={() => setOpen(true)}>a další ({all.length - 3})</button></>}</>
+}
 /** Zpráva běží v izolovaném rámu bez skriptů. Vzdálené obrázky by odesílateli prozradily přečtení. */
 export function HtmlMail({ html, images }: { html: string; images: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const doc = useMemo(() => {
     const clean = cleanHtml(html)
-    return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:${images ? ' https:' : ''}; style-src 'unsafe-inline'; font-src data:; form-action 'none'"><meta name="referrer" content="no-referrer"><base target="_blank"><style>body{margin:16px;font:14px/1.55 -apple-system,"Segoe UI",sans-serif;color:#1d1f23;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>${clean}`
+    return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:${images ? ' https:' : ''}; style-src 'unsafe-inline'; font-src data:; form-action 'none'"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${FALLBACK}html{overflow-y:hidden}body{margin:16px;font:14px/1.55 -apple-system,"Segoe UI",sans-serif;color:#1d1f23;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>${clean}`
   }, [html, images])
-  const fit = () => { const f = frame.current, h = f?.contentDocument?.documentElement; if (f && h) { f.style.height = '0'; f.style.height = `${h.scrollHeight + 4}px` } }
+  const fit = () => { const f = frame.current, h = f?.contentDocument?.documentElement; if (f && h) { f.style.height = '0'; f.style.height = `${h.scrollHeight + 4 + (h.scrollWidth > h.clientWidth ? 16 : 0)}px` } }
   useEffect(() => { const t = [300, 1200, 4000].map(ms => setTimeout(fit, ms)); addEventListener('resize', fit); return () => { t.forEach(clearTimeout); removeEventListener('resize', fit) } }, [doc])
   return <iframe ref={frame} title="Obsah zprávy" className="html" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={doc} onLoad={fit} />
 }
@@ -320,12 +327,12 @@ export function Reader() {
       <Menu title="Další akce" className="icon" items={[...markItems(ids), { label: 'Připnout / odepnout', icon: <Pin size={14} />, run: () => s.toggle(ids, 'pinned') }, ...quickItems(ids).slice(1)]}><Zap size={19} /></Menu>
     </div>
     <div className="title"><h2>{m.subject || '(bez předmětu)'}</h2>
-      <button className="btn small" onClick={() => setSummary(summary === m.id ? undefined : m.id)} aria-expanded={summary === m.id}><Sparkles size={14} />Sumarizovat</button>
+      {(loaded?.text || m.body).length > 280 && <button className="btn small" onClick={() => setSummary(summary === m.id ? undefined : m.id)} aria-expanded={summary === m.id}><ListTree size={14} />Shrnout</button>}
       <span className="chips"><span className="chip">{s.folderTitle(m.accountId, m.folder)}</span>
         {m.labelIds.map(id => { const l = s.label(id); return l && <span className="chip" key={id} style={{ background: l.color, color: '#14161a' }}>{l.name}<button aria-label={`Odebrat štítek ${l.name}`} onClick={() => s.toggleLabel(id, ids)}><X size={12} /></button></span> })}
         <Menu title="Přidat štítek" className="icon" items={labelItems(ids)}><Tag size={15} /></Menu></span>
     </div>
-    <div className="from"><Avatar name={m.fromName} size={42} /><div><strong>{m.fromName}</strong> <span className="dim">{m.fromAddress}</span><br /><span className="dim">komu</span> {m.to || '–'}{m.cc && <><span className="dim">, kopie</span> {m.cc}</>}</div>
+    <div className="from"><Avatar name={m.fromName} size={42} /><div><strong>{m.fromName}</strong> {m.fromName !== m.fromAddress && <span className="dim">{m.fromAddress}</span>}<br /><span className="dim">komu</span> {m.to ? <People key={`${m.id}t`} list={m.to} /> : '–'}{m.cc && <><span className="dim">, kopie</span> <People key={`${m.id}c`} list={m.cc} /></>}</div>
       <div className="when"><time>{fmtDateTime(m.date)}</time><span>
         <button className="icon" title="Odpovědět" aria-label="Odpovědět na zprávu" onClick={() => s.respond('reply', m)}><Reply size={16} /></button>
         <button className="icon" title="Přeposlat" aria-label="Přeposlat zprávu" onClick={() => s.respond('forward', m)}><Forward size={16} /></button>
@@ -335,13 +342,13 @@ export function Reader() {
       {thread.map(x => <button key={x.id} className={x.id === m.id ? 'on' : ''} onClick={() => s.select(x.id)}><strong>{x.fromName}</strong><span>{x.body.replace(/\s+/g, ' ').slice(0, 120)}</span><time>{fmtDateTime(x.date)}</time></button>)}</details>}
     {m.attachments.length > 0 && <div className="files">{m.attachments.map((a, i) => <button key={i} title="Stáhnout" onClick={() => download(i)}><FileText size={14} />{a.name} <span className="dim">({a.size})</span></button>)}</div>}
     <div className="scroll">
-      {summary === m.id && <div className="summary"><h3><Sparkles size={14} />Hlavní body</h3><ul>{summarize({ ...m, body: loaded?.text || m.body }).map(x => <li key={x}>{x}</li>)}</ul><p className="dim">Jednoduchý výtah podle pravidel, zatím bez AI.</p></div>}
+      {summary === m.id && <div className="summary"><h3><ListTree size={14} />Hlavní body</h3><ul>{summarize({ ...m, body: loaded?.text || m.body }).map(x => <li key={x}>{x}</li>)}</ul><p className="dim">Věty jsou vybrané přímo ze zprávy.</p></div>}
       {(loaded?.error || loaded?.note) && <p className="error">{loaded.error ?? loaded.note}</p>}
       {serverDraft && <p className="remote">Tohle je rozepsaná zpráva z jiného programu.<button className="btn small" onClick={() => s.newDraft({ accountId: m.accountId, to: m.to, cc: m.cc, subject: m.subject, body: loaded?.text ?? m.body })}>Pokračovat v psaní</button></p>}
       {html ? <>{!show && /(src|background)\s*=\s*["']?\s*(https?:)?\/\/|url\(\s*["']?(https?:)?\/\//i.test(html) && <p className="remote">Obrázky z internetu jsou skryté.<button className="btn small" onClick={() => setImages(m.id)}>Zobrazit</button>
         {m.folder !== 'spam' && <button className="btn small" onClick={() => prefs.set('trusted', [...trusted, m.fromAddress.toLowerCase()].filter(Boolean).join('\n'))}>Vždy od odesílatele</button>}</p>}
-        <HtmlMail html={html} images={show} /></> : <article style={s.opt('readSize') === 14 ? undefined : { fontSize: s.opt('readSize') }}>{loaded?.text || m.body}</article>}
-      {m.folder !== 'sent' && !draft && s.opt('chips') && <div className="replies">{replies(m).map(r => <button className="btn small" key={r.title} onClick={() => s.respond('reply', m, r.text)}>{r.title}</button>)}</div>}
+        <HtmlMail html={html} images={show} /></> : <article style={s.opt('readSize') === 14 ? undefined : { fontSize: s.opt('readSize') }}>{loaded?.text || m.body || (loaded || draft || !s.live ? <span className="dim">Zpráva nemá žádný text.</span> : '')}</article>}
+      {m.folder !== 'sent' && !draft && s.opt('chips') && !/^(no-?reply|do-?not-?reply|neodpovidat|newsletter|mailer-daemon)/i.test(m.fromAddress) && <div className="replies">{replies(m).map(r => <button className="btn small" key={r.title} onClick={() => s.respond('reply', m, r.text)}>{r.title}</button>)}</div>}
     </div>
     {snooze && <SnoozeDialog ids={ids} close={() => setSnooze(false)} />}
   </main>

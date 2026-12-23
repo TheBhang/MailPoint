@@ -69,7 +69,7 @@ export function Menu({ items, children, className = '', title, disabled }: { ite
 }
 
 export function Popup({ items, pos, close }: { items: Item[]; pos: { x: number; y: number }; close: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = useRef<HTMLDivElement>(null), icons = items.some(i => i.icon)
   useEffect(() => {
     const el = ref.current!
     const r = el.getBoundingClientRect()
@@ -90,7 +90,7 @@ export function Popup({ items, pos, close }: { items: Item[]; pos: { x: number; 
     <div className="backdrop" onClick={e => { e.stopPropagation(); close() }} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); close() }} />
     <div className="menu" role="menu" ref={ref} style={{ left: pos.x, top: pos.y }} onKeyDown={key} onClick={e => e.stopPropagation()}>
       {items.map((i, n) => <button key={n} role={i.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={i.checked} disabled={i.disabled}
-        onClick={() => { close(); i.run() }}><span className="mi">{i.icon}</span>{i.label}{i.checked && <span className="check">✓</span>}</button>)}
+        onClick={() => { close(); i.run() }}>{icons && <span className="mi">{i.icon}</span>}{i.label}{i.checked && <span className="check">✓</span>}</button>)}
     </div>
   </>, document.body)
 }
@@ -123,7 +123,7 @@ export function Avatar({ name, size = 30 }: { name: string; size?: number }) {
   const colors = ['#c8553d', '#4c78c9', '#3b8f68', '#8a62c4', '#b8772b', '#b8517d', '#2d8c95']
   const h = [...name].reduce((a, c) => (a * 31 + c.codePointAt(0)!) >>> 0, 7)
   return <span className="avatar" aria-hidden style={{ background: colors[h % colors.length], width: size, height: size, fontSize: size * 0.38 }}>
-    {name.split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase()}</span>
+    {(name.replace(/(^|\s)(?:\p{L}{2,5}\.|et|Ph\.D\.,?)(?=\s|$)/gu, ' ').trim() || name).split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase()}</span>
 }
 
 export const toInput = (t: number) => { const d = new Date(t); return new Date(t - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }

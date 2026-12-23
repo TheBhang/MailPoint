@@ -16,6 +16,8 @@ const COMMON: Pair[] = [
   ['aby jsme', 'abychom'], ['aby jste', 'abyste'], ['aby jsi', 'abys'], ['aby jsem', 'abych'], ['kdyby jsme', 'kdybychom'], ['kdyby jste', 'kdybyste'], ['kdyby jsi', 'kdybys'], ['kdyby jsem', 'kdybych'],
   ['by jsme', 'bychom'], ['by jste', 'byste'], ['by jsi', 'bys'], ['by jsem', 'bych'], ['bysme', 'bychom'], ['abysme', 'abychom'], ['kdybysme', 'kdybychom'],
   ['vyjímka', 'výjimka'], ['vyjímku', 'výjimku'], ['vyjímky', 'výjimky'], ['vyjímečně', 'výjimečně'], ['vyjímečný', 'výjimečný'], ['standartní', 'standardní'], ['standartně', 'standardně'], ['zkrz', 'skrz'], ['příde', 'přijde'], ['přídu', 'přijdu'], ['přídeš', 'přijdeš'], ['přídete', 'přijdete'], ['přídem', 'přijdeme'], ['pude', 'půjde'], ['pudu', 'půjdu'], ['pudeme', 'půjdeme'], ['dyž', 'když'], ['na schledanou', 'na shledanou'], ['nashledanou', 'na shledanou'], ['naschledanou', 'na shledanou'],
+  // „patku“ slovník zná (patka), ale takhle jde skoro vždy o den.
+  ['do patku', 'do pátku'], ['v patek', 'v pátek'], ['na patek', 'na pátek'], ['příští patek', 'příští pátek'],
   ['dopředu děkuji', 'předem děkuji'], ['minulí týden', 'minulý týden'], ['minulí měsíc', 'minulý měsíc'], ['minulí rok', 'minulý rok'],
 ]
 const SHORT = /(?:^|[\s(])(?:např|tzn|tj|atd|apod|č|čís|str|p|pí|ing|mgr|bc|dr|mudr|judr|phdr|rndr|doc|prof|cca|resp|popř|příp|mj|tel|ul|hod|min|tis|mil|ref|sv|st|ml|obr|tab|kap|odst|písm|sb|vs|\p{L})$/iu
@@ -23,7 +25,7 @@ const SHORT = /(?:^|[\s(])(?:např|tzn|tj|atd|apod|č|čís|str|p|pí|ing|mgr|bc
 export function tidyText(text: string, whole = true) {
   text = swap(text, COMMON)
     .replace(/[ \u00a0]+([,;:!?]|\.(?!\.|\d|\p{L}))(?=\s|$|["“)])/gu, (all, c, i: number, t: string) => /[:;]/.test(c) && /[()DPp]/.test(t[i + all.length] ?? '') ? all : c)
-    .replace(/(\p{L})([,;])(?=\p{L})/gu, '$1$2 ').replace(/(\S)[ \u00a0]{2,}(?=\S)/g, '$1 ')
+    .replace(/(\p{L})([,;])(?=\p{L})/gu, '$1$2 ').replace(/(\p{L})[ \u00a0]*\.\.[ \u00a0]*(?=\p{L})/gu, '$1. ').replace(/(\S)[ \u00a0]{2,}(?=\S)/g, '$1 ')
     .replace(/,{2,}/g, ',').replace(/([!?])\1{2,}/g, '$1').replace(/\.{4,}/g, '…')
     .replace(new RegExp(`(^|[^${L}])(že|na|v|ve|se|je|do|pro|jsem|s|z|k|o|a|i|by) \\2(?!${L})`, 'giu'), '$1$2')
   // Tečka ve zkratce, čísle, adrese webu ani e-mailu větu nekončí.
@@ -145,7 +147,7 @@ export const TASKS: Task[] = [
   { id: 'longer', label: 'Prodloužit', done: 'Delší text', run: longer },
   { id: 'shorter', label: 'Zkrátit', done: 'Kratší text', run: shorter },
   { id: 'formal', label: 'Formálněji', done: 'Formálnější text', note: 'Tykání na vykání se samo nepřevede.', run: t => polish(swap(t, FORMAL), t) },
-  { id: 'friendly', label: 'Přátelštěji', done: 'Přátelštější text', note: 'Vykání na tykání se samo nepřevede.', run: t => polish(swap(t, FRIENDLY), t) },
+  { id: 'friendly', label: 'Přátelštěji', done: 'Přátelštější text', note: 'Vykání na tykání se samo nepřevede.', run: t => polish(swap(t, FRIENDLY).replace(/(ahoj)[, ]+ahoj/i, '$1'), t) },
 ]
 export const LIMIT = 20_000
 

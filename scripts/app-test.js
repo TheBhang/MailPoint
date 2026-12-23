@@ -13,6 +13,11 @@
     await wait(500)
     const inside = frame.contentDocument
     say('html', { barva: frame.contentWindow.getComputedStyle(inside.querySelector('h1')).color, vyska: frame.offsetHeight, titulek: document.title, cizi: inside.querySelector('img[src^=https]').naturalWidth, vlastni: inside.querySelector('img[src^=data]').naturalWidth })
+    // Psaní v samostatném okně zkouší smoke.js; tady se píše v hlavním.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ',', metaKey: true, ctrlKey: true, bubbles: true }))
+    ;(await until(() => all('.settings nav button').find(b => b.innerText.includes('Psaní')))).click()
+    ;(await until(() => all('.set').find(x => x.innerText.includes('Psát v samostatném okně')))).querySelector('input,button').click()
+    await wait(300); button('Zavřít nastavení').click(); await wait(300)
     button('Odpovědět').click()
     const ed = await until(() => one('.editor')); ed.focus()
     document.execCommand('insertText', false, 'Z aplikace '); button('Tučně').click(); document.execCommand('insertText', false, 'tučně')
