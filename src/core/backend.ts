@@ -1,0 +1,54 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+
+export interface Backend {
+  kind: 'app' | 'web'
+  call<T = unknown>(method: string, params?: object): Promise<T>
+  /** Vrátí název souboru a případně cestu, kterou jde ukázat ve složce. */
+  saveAttachment(id: string, index: number): Promise<{ name: string; path?: string }>
+  /** Server hlásí změnu v doručené poště. */
+  onChange?(f: () => void): void
+  /** Kliknutí na emailovou adresu v systému nebo ve zprávě. */
+  onMailto?(f: (url: string) => void): void
+  notify?(title: string, body: string): void
+  badge?(count: number): void
+  reveal?(path: string): void
+  print(): void
+}
+export class SignedOut extends Error {}
+
+export const appBackend: Backend = {
+  kind: 'app',
+  call: (method, params = {}) => invoke('call', { method, params }),
+  saveAttachment: (id, index) => invoke('save_attachment', { id, index }),
+  onChange: f => void listen('mail-changed', f),
+  onMailto: f => void listen<string>('mailto', e => f(e.payload)).then(() => invoke<string[]>('pending_mailto')).then(l => l.forEach(f)),
+  notify: (title, body) => void invoke('notify', { title, body }).catch(() => {}),
+  badge: count => void invoke('badge', { count }).catch(() => {}),
+  reveal: path => void invoke('reveal', { path }).catch(() => {}),
+  print: () => void invoke('print_page').catch(() => {}),
+}
+
+async function post(path: string, body: object) {
+  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mailpoint': '1' }, body: JSON.stringify(body) })
+    .catch(() => { throw new Error('Server neodpovídá') })
+  const v = await r.json().catch(() => ({ error: `Chyba serveru ${r.status}` }))
+  if (r.status === 401 && path === '/api/call') throw new SignedOut('Přihlášení vypršelo')
+  if (v.error) throw new Error(v.error)
+  return v
+}
+/** Jen pro vývoj a zkoušení rozhraní v prohlížeči proti testovací poště. */
+export const webBackend: Backend & { login(password: string): Promise<void> } = {
+  kind: 'web',
+  call: async (method, params = {}) => (await post('/api/call', { method, params })).result,
+  saveAttachment: async (id, index) => {
+    const f = (await post('/api/call', { method: 'mail.attachment', params: { id, index } })).result as { name: string; data: string }
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data), c => c.charCodeAt(0))], { type: 'application/octet-stream' }))
+    const a = document.createElement('a'); a.href = url; a.download = f.name; a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    return { name: f.name }
+  },
+  print: () => window.print(),
+  login: password => post('/api/login', { password }),
+}
+export const webSession = () => fetch('/api/session').then(r => r.json()).then(v => v.server === 'mailpoint' ? v as { signedIn: boolean } : null).catch(() => null)

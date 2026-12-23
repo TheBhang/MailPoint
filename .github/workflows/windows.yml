@@ -1,0 +1,53 @@
+# Sestaví instalátor pro Windows, spustí testy a ověří okno aplikace na skutečných Windows.
+name: Windows
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo test -p mailpoint-engine -p mailpoint
+      - run: cargo test -p mailpoint-engine --features keychain --lib keychain -- --ignored
+      - run: npm run tauri build -- --debug --no-bundle
+      - name: Zkouška uvnitř okna
+        shell: pwsh
+        env:
+          MP_TEST_JS: scripts/smoke.js
+        run: |
+          $p = Start-Process target/debug/mailpoint.exe -PassThru -RedirectStandardOutput smoke.log
+          foreach ($i in 1..40) { Start-Sleep 1; if ((Get-Content smoke.log -Raw) -match 'HOTOVO|CHYBA') { break } }
+          if (-not $p.HasExited) { Stop-Process $p }
+          Start-Sleep 1
+          Get-Content smoke.log -Encoding utf8
+          if ((Get-Content smoke.log -Raw) -notmatch 'HOTOVO') { throw 'Zkouška neprošla' }
+      - run: npm run tauri build -- --bundles nsis
+      - name: Nainstalovat, spustit a vyfotit
+        shell: pwsh
+        run: |
+          $setup = Get-Item target/release/bundle/nsis/*.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-Item "$env:LOCALAPPDATA/MailPoint/mailpoint.exe"
+          $p = Start-Process $exe.FullName -PassThru
+          Start-Sleep 15
+          if ($p.HasExited) { throw "Aplikace skončila s kódem $($p.ExitCode)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $img.Save("$PWD/snimek.png")
+          Stop-Process $p
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MailPoint-Windows
+          path: |
+            target/release/bundle/nsis/*.exe
+            snimek.png
+          if-no-files-found: error

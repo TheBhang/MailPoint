@@ -1,0 +1,97 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CalendarDays, CheckSquare, CircleUser, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Moon, Plus, Search, Settings, Sun, Tag, TriangleAlert, X } from 'lucide-react'
+import { Accounts, Login, SettingsDialog } from './Accounts'
+import { Compose } from './Compose'
+import { MessageList, MoveDialog, Reader, Sidebar, Toolbar } from './Mail'
+import { Calendar, EventDialog, Labels, Rules, Tasks } from './Panels'
+import { isPhone, Menu, Modal, prefs, store, useStore } from './ui'
+
+export function App() {
+  const s = useStore(), { ui } = s
+  const [theme, setTheme] = useState(() => localStorage.getItem('mailpoint.theme') ?? 'dark')
+  const [drawer, setDrawer] = useState(false)
+  const [width, setWidth] = useState(() => Number(localStorage.getItem('mailpoint.list')) || 310)
+  const search = useRef<HTMLInputElement>(null)
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('mailpoint.theme', theme) }, [theme])
+  useEffect(() => { localStorage.setItem('mailpoint.list', String(width)) }, [width])
+  useEffect(() => { const tick = () => { store.wake(); store.checkReminders() }; tick(); const t = setInterval(tick, 15_000); return () => clearInterval(t) }, [])
+  useEffect(() => {
+    const t = setInterval(() => void store.sync(), 120_000), online = () => void store.sync()
+    let last = Date.now()
+    const focus = () => { if (Date.now() - last > 30_000) { last = Date.now(); void store.sync() } }
+    addEventListener('online', online); addEventListener('focus', focus)
+    return () => { clearInterval(t); removeEventListener('online', online); removeEventListener('focus', focus) }
+  }, [])
+  useEffect(() => {
+    const on = () => prefs.get('notify', 'on') === 'on'
+    store.announce = list => {
+      if (!on() || document.hasFocus()) return
+      if (list.length > 3) store.backend?.notify?.('MailPoint', `Nové zprávy: ${list.length}`)
+      else list.forEach(m => store.backend?.notify?.(m.fromName, m.subject || '(bez předmětu)'))
+    }
+    store.remind = (title, text) => { store.toast(`${title} · ${text}`); if (on()) store.backend?.notify?.(title, text) }
+  }, [])
+  const unread = s.live ? s.count('unread') : 0
+  useEffect(() => { s.backend?.badge?.(unread) }, [unread, s.backend])
+  const compose = useMemo(() => <Compose key={ui.composeId} />, [ui.composeId])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement, cmd = e.metaKey || e.ctrlKey
+      if (cmd && e.key === 'n') { e.preventDefault(); store.set({ section: 'mail' }); return store.newDraft() }
+      if (cmd && e.key === 'f') { e.preventDefault(); return search.current?.select() }
+      if (cmd && e.key === 'p') { e.preventDefault(); return store.current && (store.backend ? store.backend.print() : window.print()) }
+      if (cmd && e.key === ',') { e.preventDefault(); return store.set({ dialog: 'settings' }) }
+      if (el.closest('input,textarea,select,[contenteditable],[role=dialog],[role=menu]')) return
+      if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); return store.undo() }
+      if (e.metaKey || e.ctrlKey || e.altKey || store.ui.section !== 'mail') return
+      const m = store.current, ids = store.ui.selection
+      const run: Record<string, () => void> = {
+        ArrowDown: () => store.step(1), ArrowUp: () => store.step(-1), '/': () => search.current?.focus(), n: () => store.newDraft(),
+        r: () => m && store.respond('reply', m), a: () => m && store.respond('all', m), f: () => m && store.respond('forward', m),
+        m: () => ids.length && store.set({ moving: ids }), e: () => ids.length && store.move(ids, 'archive', !isPhone()), Delete: () => store.trash(ids, !isPhone()), Backspace: () => store.trash(ids, !isPhone()),
+      }
+      if (run[e.key]) { e.preventDefault(); run[e.key]() }
+    }
+    addEventListener('keydown', key); return () => removeEventListener('keydown', key)
+  }, [])
+  const drag = (e: React.PointerEvent) => {
+    const x = e.clientX, w = width, el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    const move = (v: Event) => setWidth(Math.min(560, Math.max(240, w + (v as PointerEvent).clientX - x)))
+    el.addEventListener('pointermove', move)
+    el.addEventListener('lostpointercapture', () => el.removeEventListener('pointermove', move), { once: true })
+  }
+  const tab = (id: typeof ui.section, label: string, icon: React.ReactNode) =>
+    <button title={label} aria-label={label} aria-current={ui.section === id} className={ui.section === id ? 'on' : ''} onClick={() => { s.set({ section: id }); setDrawer(false) }}>{icon}</button>
+  if (ui.login) return <Login />
+  return <div className={`app${drawer ? ' drawer' : ''}${s.current ? ' reading' : ''}`}>
+    <div className="top" data-tauri-drag-region>
+      <button className="icon burger" aria-label="Složky" onClick={() => setDrawer(!drawer)}><MenuIcon size={20} /></button>
+      <div className="search"><Search size={14} /><input ref={search} aria-label="Hledat" placeholder="Hledat (např. od:klára má:příloha)" value={ui.search}
+        onChange={e => s.set({ search: e.target.value, section: 'mail' })} onKeyDown={e => { if (e.key === 'Escape') { s.set({ search: '' }); e.currentTarget.blur() } }} />
+        {ui.search && <button className="icon" aria-label="Vymazat hledání" onClick={() => s.set({ search: '' })}><X size={14} /></button>}</div>
+      {ui.problems.length > 0 ? <button className="demo bad" title={ui.problems.join('\n')} onClick={() => s.set({ dialog: 'accounts' })}><TriangleAlert size={12} /> Problém s poštou</button>
+        : !s.live && <button className="demo" title="Zprávy jsou smyšlené a nic se neodesílá" onClick={() => s.set({ dialog: 'accounts' })}>Ukázka{s.backend && ' · Přidat účet'}</button>}
+    </div>
+    {ui.section === 'mail' && <Toolbar />}
+    <div className="body">
+      <div className="left"><Sidebar done={() => { setDrawer(false); if (store.ui.section !== 'mail') store.set({ section: 'mail' }) }} />
+        <div className="tabs">{tab('mail', 'Pošta', <Mail size={18} />)}{tab('calendar', 'Kalendář', <CalendarDays size={18} />)}{tab('tasks', 'Úkoly', <CheckSquare size={18} />)}
+          <Menu title="Více" items={[
+            { label: 'Účty', icon: <CircleUser size={14} />, run: () => s.set({ dialog: 'accounts' }) },
+            { label: 'Pravidla', icon: <ListChecks size={14} />, run: () => s.set({ dialog: 'rules' }) }, { label: 'Štítky', icon: <Tag size={14} />, run: () => s.set({ dialog: 'labels' }) },
+            { label: theme === 'dark' ? 'Světlý vzhled' : 'Tmavý vzhled', icon: theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />, run: () => setTheme(theme === 'dark' ? 'light' : 'dark') },
+            { label: 'Nastavení', icon: <Settings size={14} />, run: () => s.set({ dialog: 'settings' }) }]}><MoreHorizontal size={18} /></Menu></div></div>
+      {drawer && <div className="shade" onClick={() => setDrawer(false)} />}
+      {ui.section === 'mail' ? <><div className="listwrap" style={{ width }}><MessageList /></div><div className="grip" onPointerDown={drag} /><Reader /></>
+        : ui.section === 'calendar' ? <Calendar /> : <Tasks />}
+    </div>
+    {ui.section === 'mail' && !ui.composeId && !s.current && <button className="fab" aria-label="Nová zpráva" onClick={() => s.newDraft()}><Plus size={24} /></button>}
+    {compose}
+    {ui.event && <EventDialog key={ui.event.id} event={ui.event} />}
+    {ui.dialog === 'rules' && <Rules />}{ui.dialog === 'labels' && <Labels />}{ui.dialog === 'accounts' && <Accounts />}{ui.dialog === 'settings' && <SettingsDialog theme={theme} setTheme={setTheme} />}{ui.moving && <MoveDialog ids={ui.moving} />}
+    {ui.ask && <Modal title={ui.ask.title} close={() => s.set({ ask: undefined })}><p>{ui.ask.text}</p>
+      <footer><button className="btn" data-focus onClick={() => s.set({ ask: undefined })}>Zrušit</button><button className="btn danger" onClick={() => { const run = ui.ask!.run; s.set({ ask: undefined }); run() }}>{ui.ask.label}</button></footer></Modal>}
+    <div className="toastbox" aria-live="polite">{ui.toast && <div className="toast">{ui.toast}{ui.undo && <button onClick={() => s.undo()}>Zpět</button>}{ui.action && <button onClick={() => ui.action!.run()}>{ui.action.label}</button>}</div>}</div>
+  </div>
+}
