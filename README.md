@@ -35,7 +35,7 @@ Více → Motiv a barvy. Každý motiv má jiné rozložení i ovládání a pam
 ## Úpravy textu
 
 Tlačítko Úpravy při psaní opraví chyby, nebo text přeformuluje, prodlouží, zkrátí či změní jeho tón. Bere označený text, bez označení celou zprávu, a výsledek vloží až po potvrzení.
-Funguje podle českého slovníku a pravidel přímo v aplikaci, bez jazykového modelu. V Nastavení → Úpravy textu jde volitelně přidat malý místní model přes Ollamu (EuroLLM 1 GB nebo Gemma 3 3,3 GB), který navíc překládá a píše podle zadání. Slovník `engine/dict` má licenci GNU GPL 2, na což je potřeba myslet při šíření aplikace.
+Funguje podle českého slovníku a pravidel přímo v aplikaci, bez jazykového modelu. V Nastavení → Úpravy textu jde volitelně přidat místní model přes Ollamu (Gemma 3, 3,3 GB), který navíc překládá a píše podle zadání. Slovník `engine/dict` má licenci GNU GPL 2, na což je potřeba myslet při šíření aplikace.
 
 ## Přechod z eM Clientu
 

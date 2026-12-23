@@ -1,13 +1,13 @@
 import type { Message } from './types'
 
 /** Volitelný jazykový model v počítači. Aplikace je bez něj plně použitelná, tady jen doplňuje úpravy podle pravidel. */
+// Zkoušeno a vyřazeno: EuroLLM 1.7B (1 GB) měnil význam českých textů a vymýšlel si kontakty.
 export const MODELS = [
-  { id: 'hf.co/QuantFactory/EuroLLM-1.7B-Instruct-GGUF:Q4_K_M', name: 'EuroLLM', size: '1 GB', note: 'Nejmenší, pro evropské jazyky včetně češtiny. Stačí 8 GB paměti.' },
-  { id: 'gemma3:4b', name: 'Gemma 3', size: '3,3 GB', note: 'Větší a pomalejší, texty bývají lepší. Stačí 8 GB paměti.' },
+  { id: 'gemma3:4b', name: 'Gemma 3', size: '3,3 GB', note: 'Stačí 8 GB paměti. Výsledek vždy zkontroluj.' },
 ]
 export interface AiStatus { running: boolean; models: { name: string; size: number }[]; pull: { model: string; done: number; total: number } | null }
-/** Zvolený model, jinak lepší z nabízených, jinak první nainstalovaný. */
-export const pickModel = (s: AiStatus, wanted: string) => { const have = s.models.map(m => m.name); return [wanted, 'gemma3:4b', MODELS[0].id].find(m => have.includes(m)) ?? have[0] }
+/** Zvolený model, jinak nabízený, jinak první nainstalovaný. */
+export const pickModel = (s: AiStatus, wanted: string) => { const have = s.models.map(m => m.name); return [wanted, MODELS[0].id].find(m => have.includes(m)) ?? have[0] }
 
 /** Menší modely mají krátkou paměť, delší text by oříznuly. */
 export const AI_LIMIT = 5000
