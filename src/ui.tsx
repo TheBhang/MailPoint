@@ -102,10 +102,10 @@ export function Split({ icon, label, run, items, primary, disabled, hint }: { hi
   </div>
 }
 
-export function Modal({ title, close, children, wide, clear }: { title: string; close: () => void; children: ReactNode; wide?: boolean; clear?: boolean }) {
+export function Modal({ title, close, children, wide }: { title: string; close: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => { (ref.current?.querySelector<HTMLElement>('[data-focus]') ?? ref.current?.querySelector<HTMLElement>('input,textarea'))?.focus() }, [])
-  return createPortal(<div className={`overlay${clear ? ' clear' : ''}`} onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
+  return createPortal(<div className="overlay" onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
     <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
       <header><h2>{title}</h2><button className="icon" onClick={close} aria-label="Zavřít"><X size={16} /></button></header>
       {children}

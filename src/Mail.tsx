@@ -49,7 +49,8 @@ function SnoozeDialog({ ids, close }: { ids: string[]; close: () => void }) {
 const replies = (m?: Message) => m ? store.templates.map(t => ({ title: t.title, text: store.fill(t, m) })) : []
 
 export function Toolbar() {
-  const s = useStore(), ids = s.ui.selection, m = s.current, none = !ids.length
+  // V kalendáři a úkolech lišta zůstane na místě, jen akce se zprávou nejdou použít.
+  const s = useStore(), mail = s.ui.section === 'mail', ids = mail ? s.ui.selection : [], m = mail ? s.current : undefined, none = !ids.length
   const [snooze, setSnooze] = useState(false)
   const i = 15
   return <div className="toolbar" role="toolbar" aria-label="Akce">
@@ -123,8 +124,8 @@ export function Sidebar({ done }: { done: () => void }) {
     }
   }
   const row = (view: View, name: string, icon: React.ReactNode, depth = 1) => {
-    const n = s.count(view)
-    return <button key={view} title={name} {...drop(view)} className={`side${s.ui.view === view ? ' on' : ''}${over === view ? ' over' : ''}`} style={{ paddingLeft: 12 + depth * 18 }} aria-current={s.ui.view === view} onClick={() => go(view)}>
+    const n = s.count(view), on = s.ui.section === 'mail' && s.ui.view === view
+    return <button key={view} title={name} {...drop(view)} className={`side${on ? ' on' : ''}${over === view ? ' over' : ''}`} style={{ paddingLeft: 12 + depth * 18 }} aria-current={on} onClick={() => go(view)}>
       {icon}<span>{name}</span>{n > 0 && <b>{n}</b>}</button>
   }
   return <nav className="sidebar" aria-label="Složky">

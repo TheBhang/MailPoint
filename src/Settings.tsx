@@ -164,7 +164,7 @@ function Backup() {
 }
 function About() {
   const s = useStore()
-  return <><div className="line"><img src="/icon.svg" alt="" width="64" height="64" /><div><h2>MailPoint</h2><p className="dim">Verze {__VERSION__}</p></div></div>
+  return <><div className="line"><img className="logo" src="/logo.svg" alt="" width="64" height="64" /><div><h2>MailPoint</h2><p className="dim">Verze {__VERSION__}</p></div></div>
     {s.live && <p>Účty: {s.data.accounts.length}, stažené zprávy: {s.data.messages.filter(m => m.folder !== 'drafts').length.toLocaleString('cs-CZ')}</p>}
     <p className="dim">Pošta je uložená v tomto počítači a hesla jen v něm. MailPoint se spojuje jen s tvými poštovními servery, případně s přihlášením Microsoftu. Když povolíš obrázky z internetu, stáhnou se ze serverů odesílatele.</p>
     <p className="dim">Český slovník pro Hunspell: Petr Kolář, Miroslav Pošta a další, licence GNU GPL 2.</p></>
@@ -173,7 +173,7 @@ const BODY: Record<Page, () => ReactNode> = { settings: General, look: LookPage,
 
 export function Settings({ page }: { page: Page }) {
   const s = useStore(), Body = BODY[page], close = () => s.set({ dialog: undefined }), name = PAGES.find(p => p[0] === page)![1]
-  return createPortal(<div className={`overlay${page === 'look' ? ' clear' : ''}`} onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
+  return createPortal(<div className="overlay" onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
     <div className="settings" role="dialog" aria-modal="true" aria-label="Nastavení">
       <nav aria-label="Kategorie nastavení"><h2>Nastavení</h2>{PAGES.map(([id, label, Icon, head]) => <div key={id}>{head && <h3>{head}</h3>}<button autoFocus={id === page} className={id === page ? 'on' : ''} aria-current={id === page} onClick={() => s.set({ dialog: id })}><Icon size={15} />{label}</button></div>)}</nav>
       <section className="page"><header><h1>{name}</h1><button className="icon" aria-label="Zavřít nastavení" title="Zavřít" onClick={close}><X size={17} /></button></header><div className="pagebody" key={page}><Body /></div></section>

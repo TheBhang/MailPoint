@@ -72,7 +72,7 @@ function AddAccount({ done }: { done: () => void }) {
 export function Welcome() {
   const s = useStore()
   return <main className="login" data-tauri-drag-region><div className="modal welcome">
-    <img src="/icon.svg" alt="" width="56" height="56" /><h1>Přidej svůj email</h1>
+    <img className="logo" src="/logo.svg" alt="" width="56" height="56" /><h1>Přidej svůj email</h1>
     <p className="dim">Heslo zůstane jen v tomto počítači. Pošta na serveru se přidáním účtu nezmění.</p>
     {s.ui.problems.map(p => <p className="error" key={p}>{p}</p>)}
     <AddAccount done={() => {}} />
@@ -101,7 +101,7 @@ export function Login() {
   return <main className="login"><form className="modal" onSubmit={async e => {
     e.preventDefault(); setBusy(true); setError('')
     try { await webBackend.login(password); await s.connect(webBackend) } catch (x) { setError(say(x)); setBusy(false) }
-  }}><img src="/icon.svg" alt="" width="64" height="64" /><h1>MailPoint</h1>
+  }}><img className="logo" src="/logo.svg" alt="" width="64" height="64" /><h1>MailPoint</h1>
     <label>Heslo<input type="password" autoFocus required value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" /></label>
     {error && <p className="error" role="alert">{error}</p>}<footer><button className="btn primary" disabled={busy}>Přihlásit</button></footer></form></main>
 }

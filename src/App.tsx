@@ -83,7 +83,7 @@ export function App() {
       {ui.problems.length > 0 ? <button className="demo bad" title={ui.problems.join('\n')} onClick={() => s.set({ dialog: 'accounts' })}><TriangleAlert size={12} /> Problém s poštou</button>
         : !s.live && <button className="demo" title="Zprávy jsou smyšlené a nic se neodesílá" onClick={() => s.set(s.backend ? { welcome: 'add', composeId: undefined } : { dialog: 'accounts' })}>Ukázka{s.backend && ' · Přidat účet'}</button>}
     </div>
-    {ui.section === 'mail' && (style === 'classic' || stacked) && <Toolbar />}
+    {(style === 'classic' || stacked) && <Toolbar />}
     <div className="body">
       <div className="left"><Sidebar done={() => { setDrawer(false); if (store.ui.section !== 'mail') store.set({ section: 'mail' }) }} />
         <div className="tabs">{tab('mail', 'Pošta', <Mail size={18} />)}{tab('calendar', 'Kalendář', <CalendarDays size={18} />)}{tab('tasks', 'Úkoly', <CheckSquare size={18} />)}
