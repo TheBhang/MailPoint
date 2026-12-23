@@ -1,6 +1,6 @@
 # MailPoint
 
-Emailový klient pro Mac a Windows. Běží celý v počítači: zprávy jsou v místní databázi, hesla v klíčence systému a spojení jde přímo na poštovní server.
+Emailový klient pro Mac a Windows. Běží celý v počítači: zprávy jsou v místní databázi, hesla na Windows ve správci hesel systému, na Macu v souboru přístupném jen tvému účtu, a spojení jde přímo na poštovní server.
 
     rozhraní (React, src/) ── aplikace (Tauri, src-tauri/) ── motor (engine/) ── IMAP a SMTP
 

@@ -117,6 +117,8 @@ impl Engine {
             "accounts.add" => self.add_account(serde_json::from_value(p["account"].clone())?, Secret::Password(text("password")?), &text("password")?).await,
             "accounts.update" => self.update_account(&text("id")?, &p),
             "accounts.remove" => self.remove_account(&text("id")?).await,
+            // Účty, u kterých v tomto počítači chybí heslo.
+            "accounts.locked" => Ok(json!(self.accounts()?.into_iter().filter(|a| self.locked(a)).map(|a| a.id).collect::<Vec<_>>())),
             "accounts.password" => self.change_password(&text("id")?, &text("password")?).await,
             "oauth.start" => oauth::start(&self.oauth_base, &text("clientId")?).await,
             "oauth.finish" => {
@@ -184,11 +186,15 @@ impl Engine {
         imap::connect(a, &self.secret(a).await?).await
     }
 
+    fn locked(&self, a: &Account) -> bool { self.vault.get(&a.id).is_err_and(|e| e.is::<vault::Missing>()) }
     async fn add_account(&self, mut a: Account, secret: Secret, stored: &str) -> Result<Value> {
         a.insecure_local &= self.allow_insecure_local;
         a.address.parse::<Address>().context("Neplatná emailová adresa")?;
-        if self.accounts()?.iter().any(|x| x.address.eq_ignore_ascii_case(&a.address)) { bail!("Tento účet už je přidaný") }
+        let known = self.accounts()?.into_iter().find(|x| x.address.eq_ignore_ascii_case(&a.address));
+        if known.as_ref().is_some_and(|x| !self.locked(x)) { bail!("Tento účet už je přidaný") }
         self.verify(&a, &secret).await?;
+        // Účet bez uloženého hesla se jen znovu přihlásí, pošta i nastavení mu zůstanou.
+        if let Some(x) = known { self.vault.set(&x.id, stored)?; return Ok(serde_json::to_value(x)?) }
         a.id = new_id();
         self.vault.set(&a.id, stored)?;
         self.db.lock().unwrap().execute("INSERT INTO accounts VALUES(?,?)", params![a.id, serde_json::to_string(&a)?])?;
@@ -847,25 +853,19 @@ mod tests {
         assert_eq!((h.as_str(), i.len(), i[0].2.as_slice()), ("<img src=\"cid:obrazek1@mailpoint\"><img src=\"data:image/x\">", 1, b"ABC".as_slice()));
     }
 
-    /// Odmítnuté heslo se nesmí ptát pořád dokola, nově zadané musí platit hned.
     #[test]
-    fn asks_for_password_once() {
-        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-        struct Fake { asked: AtomicUsize, deleted: AtomicUsize, allow: bool }
-        impl Vault for &'static Fake {
-            fn get(&self, key: &str) -> anyhow::Result<String> { self.asked.fetch_add(1, SeqCst); if key == "nic" { Err(vault::Missing.into()) } else if self.allow { Ok("tajne".into()) } else { anyhow::bail!("odmítnuto") } }
-            fn set(&self, _: &str, _: &str) -> anyhow::Result<()> { Ok(()) }
-            fn delete(&self, _: &str) -> anyhow::Result<()> { self.deleted.fetch_add(1, SeqCst); Ok(()) }
-        }
-        let fake = |allow| -> &'static Fake { Box::leak(Box::new(Fake { asked: 0.into(), deleted: 0.into(), allow })) };
-        let f = fake(false); let v = vault::Remember::new(f);
-        std::thread::scope(|s| for _ in 0..4 { s.spawn(|| assert!(v.get("a").is_err())); });
-        assert_eq!(f.asked.load(SeqCst), 1);
-        v.set("a", "nove").unwrap(); assert_eq!(f.deleted.load(SeqCst), 1); assert_eq!(v.get("a").unwrap(), "nove");
-        assert!(v.get("nic").is_err() && v.get("nic").is_err()); assert_eq!(f.asked.load(SeqCst), 3);
-        let f = fake(true); let v = vault::Remember::new(f);
-        for _ in 0..3 { assert_eq!(v.get("a").unwrap(), "tajne"); } assert_eq!(f.asked.load(SeqCst), 1);
-        v.delete("a").unwrap(); v.get("a").unwrap(); assert_eq!(f.asked.load(SeqCst), 2);
+    fn local_vault_survives_restart_and_damage() {
+        let dir = std::env::temp_dir().join(format!("mp-hesla-{}", super::new_id())); std::fs::create_dir_all(&dir).unwrap();
+        FileVault::local(&dir).unwrap().set("a", "tajne-heslo").unwrap();
+        assert_eq!(FileVault::local(&dir).unwrap().get("a").unwrap(), "tajne-heslo");
+        assert!(!std::fs::read_to_string(dir.join("hesla.json")).unwrap().contains("tajne-heslo"));
+        #[cfg(unix)]
+        for f in ["klic", "hesla.json"] { assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(dir.join(f)).unwrap().permissions()) & 0o777, 0o600); }
+        std::fs::remove_file(dir.join("klic")).unwrap();
+        let v = FileVault::local(&dir).unwrap();
+        assert!(v.get("a").unwrap_err().is::<vault::Missing>()); v.set("a", "nove").unwrap();
+        assert_eq!(FileVault::local(&dir).unwrap().get("a").unwrap(), "nove");
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[cfg(feature = "keychain")]
     #[test]

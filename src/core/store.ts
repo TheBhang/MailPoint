@@ -38,7 +38,7 @@ export interface UI {
   everywhere: boolean; searching?: boolean
   /** Aplikace bez účtu: nejdřív se jen ptá motoru, pak nabídne přidání účtu. */
   welcome?: 'wait' | 'add'
-  login?: boolean; syncing?: boolean; loadingOlder?: boolean; sending?: boolean; problems: string[]
+  login?: boolean; syncing?: boolean; loadingOlder?: boolean; sending?: boolean; problems: string[]; locked?: string[]; later?: string[]
 }
 const KEY = 'mailpoint.data'
 
@@ -182,6 +182,7 @@ export class Store {
     const start = this.opt('start')
     if (start === 'unread') this.set({ view: 'unread' }); else if (start !== 'all') this.set({ section: start })
     await this.reload()
+    this.set({ locked: await this.backend!.call<string[]>('accounts.locked').catch(() => []) ?? [] })
     this.outbox()
     void this.sync()
   }
@@ -385,6 +386,12 @@ export class Store {
   async createFolder(accountId: string, name: string) {
     await this.backend!.call('folders.create', { account: accountId, name })
     await this.reload()
+  }
+  /** Doplní chybějící heslo účtu, který už tu je. */
+  async unlock(id: string, password: string) {
+    await this.backend!.call('accounts.password', { id, password })
+    this.set({ locked: this.ui.locked?.filter(x => x !== id), problems: [] })
+    void this.sync(true)
   }
   async updateAccount(id: string, p: Partial<Account>) {
     if (this.live) await this.backend!.call('accounts.update', { id, ...p })
@@ -803,7 +810,7 @@ export class Store {
   outbox(now = Date.now()): void {
     clearTimeout(this.outTimer)
     if (!this.live || this.solo || !this.filesReady) return
-    const queue = this.data.messages.filter(m => m.folder === 'drafts' && m.sendAt && m.id !== this.ui.composeId && !this.windows.has(m.id)).sort((a, b) => a.sendAt! - b.sendAt!), m = queue[0]
+    const queue = this.data.messages.filter(m => m.folder === 'drafts' && m.sendAt && !this.ui.locked?.includes(m.accountId) && m.id !== this.ui.composeId && !this.windows.has(m.id)).sort((a, b) => a.sendAt! - b.sendAt!), m = queue[0]
     if (!m || this.ui.sending) return
     if (m.sendAt! > now) { this.outTimer = setTimeout(() => this.outbox(), Math.min(m.sendAt! - now, 60_000)); return }
     // Čas se smaže před odesláním, aby zpráva ani po pádu aplikace neodešla dvakrát.

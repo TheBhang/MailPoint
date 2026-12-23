@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, CheckSquare, CircleUser, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Palette, Plus, Search, Settings, Signature, Tag, Terminal, TriangleAlert, X } from 'lucide-react'
-import { Login, Welcome } from './Accounts'
+import { Login, Unlock, Welcome } from './Accounts'
 import { Compose } from './Compose'
 import { MessageList, MoveDialog, Reader, Sidebar, Toolbar } from './Mail'
 import { Calendar, EventDialog, Tasks } from './Panels'
@@ -71,6 +71,7 @@ export function App() {
   }
   const tab = (id: typeof ui.section, label: string, icon: React.ReactNode) =>
     <button title={label} aria-label={label} aria-current={ui.section === id} className={ui.section === id ? 'on' : ''} onClick={() => { s.set({ section: id }); setDrawer(false) }}>{icon}</button>
+  const locked = s.data.accounts.find(a => ui.locked?.includes(a.id) && !ui.later?.includes(a.id))
   if (ui.login) return <Login />
   if (ui.welcome) return ui.welcome === 'wait' ? <div className="login" data-tauri-drag-region /> : <Welcome />
   return <div className={`app${drawer ? ' drawer' : ''}${(style === 'focus' ? ui.selection.length : s.current) && ui.section === 'mail' ? ' reading' : ''}`}>
@@ -100,6 +101,7 @@ export function App() {
     {compose}
     {ui.event && <EventDialog key={ui.event.id} event={ui.event} />}
     {ui.dialog === 'commands' ? <Commands /> : ui.dialog && <SettingsWindow page={ui.dialog} />}{ui.moving && <MoveDialog ids={ui.moving} />}
+    {locked && <Unlock key={locked.id} account={locked} />}
     <Overlays />
   </div>
 }

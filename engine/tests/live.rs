@@ -31,6 +31,7 @@ async fn full_flow() {
     let account = e.call("accounts.add", json!({"account":acc,"password":"demopass"})).await.unwrap()["id"].as_str().unwrap().to_string();
 
     // Bez výslovného povolení se nešifrované spojení nepoužije.
+    let secrets = vault.clone();
     let strict = Engine::open(&dir.join("strict.db"), vault, false).unwrap();
     assert!(strict.call("accounts.add", json!({"account":acc,"password":"demopass"})).await.is_err());
 
@@ -142,6 +143,13 @@ async fn full_flow() {
     assert!(hits.load(Ordering::SeqCst) > 0, "IDLE nehlásil novou zprávu");
 
     assert!(e.call("accounts.password", json!({"id":account,"password":"spatne"})).await.is_err());
+    // Chybějící heslo: účet se ohlásí a stejná adresa ho jen znovu přihlásí.
+    assert_eq!(e.call("accounts.locked", json!({})).await.unwrap(), json!([]));
+    assert!(e.call("accounts.add", json!({"account":acc,"password":"demopass"})).await.is_err());
+    mailpoint_engine::vault::Vault::delete(&*secrets, &account).unwrap();
+    assert_eq!(e.call("accounts.locked", json!({})).await.unwrap(), json!([account]));
+    assert_eq!(e.call("accounts.add", json!({"account":acc,"password":"demopass"})).await.unwrap()["id"], json!(account));
+    assert_eq!(e.call("accounts.locked", json!({})).await.unwrap(), json!([]));
     e.call("accounts.update", json!({"id":account,"signature":"<b>Jan</b>"})).await.unwrap();
     assert_eq!(e.call("accounts.list", json!({})).await.unwrap()[0]["signature"], "<b>Jan</b>");
 

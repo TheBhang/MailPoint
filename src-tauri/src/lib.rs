@@ -1,6 +1,6 @@
 //! Obal aplikace: okno, upozornění, soubory a odkazy. Poštu obsluhuje motor přímo v zařízení.
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use mailpoint_engine::{vault::{Keychain, Remember}, Engine};
+use mailpoint_engine::Engine;
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use tauri::{webview::NewWindowResponse, AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
@@ -166,11 +166,19 @@ fn test_report(window: WebviewWindow, name: String, value: Value, hide: bool) { 
 fn open_engine(dir: PathBuf) -> anyhow::Result<Engine> {
     // Jen ladicí sestavení umí běžet nad zkušební složkou a místním serverem bez šifrování.
     #[cfg(debug_assertions)]
-    if let (Ok(test), Ok(password)) = (std::env::var("MP_TEST_DIR"), std::env::var("MAILPOINT_PASSWORD")) {
+    if let Ok(test) = std::env::var("MP_TEST_DIR") {
+        use mailpoint_engine::vault::FileVault;
         let test = PathBuf::from(test);
-        return Engine::open(&test.join("posta.db"), Arc::new(mailpoint_engine::vault::FileVault::open(&test.join("hesla.json"), &password)?), true)
+        let vault = match std::env::var("MAILPOINT_PASSWORD") { Ok(p) => FileVault::open(&test.join("hesla.json"), &p)?, _ => FileVault::local(&test)? };
+        return Engine::open(&test.join("posta.db"), Arc::new(vault), true)
     }
-    Engine::open(&dir.join("posta.db"), Arc::new(Remember::new(Keychain)), false)
+    std::fs::create_dir_all(&dir)?;
+    // Klíčenka na Macu se u aplikace bez placeného podpisu ptá po každé aktualizaci, proto se nepoužívá.
+    #[cfg(target_os = "macos")]
+    let vault = mailpoint_engine::vault::FileVault::local(&dir)?;
+    #[cfg(not(target_os = "macos"))]
+    let vault = mailpoint_engine::vault::Keychain;
+    Engine::open(&dir.join("posta.db"), Arc::new(vault), false)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

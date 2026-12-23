@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { webBackend } from './core/backend'
 import type { Account } from './core/types'
-import { useStore } from './ui'
+import { Modal, useStore } from './ui'
 
 const say = (e: unknown) => e instanceof Error ? e.message : String(e)
 const COLORS = ['#e2604f', '#4c8df6', '#3fae6a', '#9b6bf2', '#f2b632', '#2bb3a3', '#e5679a']
@@ -73,7 +73,7 @@ export function Welcome() {
   const s = useStore()
   return <main className="login" data-tauri-drag-region><div className="modal welcome">
     <img src="/icon.svg" alt="" width="56" height="56" /><h1>Přidej svůj email</h1>
-    <p className="dim">Heslo zůstane v klíčence tohoto počítače. Pošta na serveru se přidáním účtu nezmění.</p>
+    <p className="dim">Heslo zůstane jen v tomto počítači. Pošta na serveru se přidáním účtu nezmění.</p>
     {s.ui.problems.map(p => <p className="error" key={p}>{p}</p>)}
     <AddAccount done={() => {}} />
     <button className="tour" onClick={() => s.openTour()}>Prohlédnout si MailPoint s ukázkovou poštou</button>
@@ -106,14 +106,27 @@ export function Login() {
     {error && <p className="error" role="alert">{error}</p>}<footer><button className="btn primary" disabled={busy}>Přihlásit</button></footer></form></main>
 }
 
+/** Účet tu je, jen k němu chybí heslo. */
+export function Unlock({ account }: { account: Account }) {
+  const s = useStore(), [password, setPassword] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const later = () => s.set({ later: [...s.ui.later ?? [], account.id] })
+  return <Modal title={`Přihlas se k ${account.address}`} close={later}>
+    {account.clientId ? <><p>V nastavení účtů zvol Přidat účet a přihlas se stejnou adresou. Pošta i nastavení zůstanou.</p>
+      <footer><button className="btn" onClick={later}>Později</button><button className="btn primary" data-focus onClick={() => { later(); s.set({ dialog: 'accounts' }) }}>Otevřít účty</button></footer></>
+      : <form className="form" onSubmit={async e => { e.preventDefault(); setBusy(true); setError(''); try { await s.unlock(account.id, tidy(password)) } catch (x) { setError(say(x)); setBusy(false) } }}>
+        <p>Zadej heslo k tomuto emailu. MailPoint si ho uloží a dál se ptát nebude.</p>
+        <label>Heslo<input type="password" data-focus autoFocus required value={password} onChange={e => setPassword(e.target.value)} autoComplete="off" /></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <footer><button type="button" className="btn" onClick={later}>Později</button><button className="btn primary" disabled={busy}>{busy ? 'Ověřuji heslo…' : 'Přihlásit'}</button></footer></form>}
+  </Modal>
+}
 function EditAccount({ account, done }: { account: Account; done: () => void }) {
   const s = useStore(), [a, set] = useState(account), [password, setPassword] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   return <form className="form box" onSubmit={async e => {
     e.preventDefault(); setBusy(true); setError('')
     try {
-      if (password) await s.backend!.call('accounts.password', { id: a.id, password })
+      if (password) await s.unlock(a.id, tidy(password))
       await s.updateAccount(a.id, { name: a.name.trim() || account.name, fullName: a.fullName?.trim(), color: a.color })
-      if (password) void s.sync(true)
       done()
     } catch (x) { setError(say(x)); setBusy(false) }
   }}><strong>{a.address}</strong>

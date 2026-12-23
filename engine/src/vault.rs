@@ -1,4 +1,4 @@
-//! Úložiště hesel. V zařízení klíčenka systému, na serveru šifrovaný soubor.
+//! Úložiště hesel. Na Windows správce hesel systému, na Macu a serveru šifrovaný soubor.
 use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use chacha20poly1305::{aead::{Aead, KeyInit}, ChaCha20Poly1305, Key, Nonce};
@@ -12,32 +12,8 @@ pub trait Vault: Send + Sync {
 
 #[derive(Debug)]
 pub struct Missing;
-impl std::fmt::Display for Missing { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("Heslo není v klíčence. Zadej ho znovu v nastavení účtu.") } }
+impl std::fmt::Display for Missing { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("Heslo není uložené. Zadej ho znovu v nastavení účtu.") } }
 impl std::error::Error for Missing {}
-
-/// Každé heslo čte z úložiště jen jednou za spuštění. I odmítnutí platí do dalšího spuštění, jinak by se systém ptal při každé kontrole pošty.
-pub struct Remember<V> { inner: V, seen: Mutex<HashMap<String, Option<String>>> }
-impl<V: Vault> Remember<V> { pub fn new(inner: V) -> Self { Remember { inner, seen: Default::default() } } }
-impl<V: Vault> Vault for Remember<V> {
-    fn get(&self, key: &str) -> Result<String> {
-        // Zámek drží i během dotazu, aby se neotevřelo víc oken najednou.
-        let mut seen = self.seen.lock().unwrap();
-        if !seen.contains_key(key) {
-            let v = match self.inner.get(key) { Err(e) if e.is::<Missing>() => return Err(e), r => r.ok() };
-            seen.insert(key.into(), v);
-        }
-        seen[key].clone().context("MailPoint nemá povolený přístup k heslu v Klíčence. Ukonči ho, spusť znovu a zvol „Vždy povolit“, nebo zadej heslo znovu v nastavení účtu.")
-    }
-    fn set(&self, key: &str, secret: &str) -> Result<()> {
-        let mut seen = self.seen.lock().unwrap();
-        // Odmítnutý záznam patří jiné verzi aplikace; nový bude patřit téhle.
-        if seen.get(key) == Some(&None) { self.inner.delete(key).ok(); }
-        self.inner.set(key, secret)?;
-        seen.insert(key.into(), Some(secret.into()));
-        Ok(())
-    }
-    fn delete(&self, key: &str) -> Result<()> { let mut seen = self.seen.lock().unwrap(); self.inner.delete(key)?; seen.remove(key); Ok(()) }
-}
 
 #[cfg(feature = "keychain")]
 pub struct Keychain;
@@ -68,6 +44,23 @@ pub fn random<const N: usize>() -> [u8; N] {
 pub struct FileVault { path: PathBuf, cipher: ChaCha20Poly1305, data: Mutex<HashMap<String, String>> }
 
 impl FileVault {
+    /// Hesla v počítači bez dotazů systému. Klíč leží vedle v souboru jen pro tohoto uživatele: chrání hesla
+    /// v odděleně zkopírovaném souboru, ne před programy spuštěnými pod stejným účtem.
+    pub fn local(dir: &Path) -> Result<Self> {
+        let (key, file) = (dir.join("klic"), dir.join("hesla.json"));
+        if let Ok(k) = std::fs::read_to_string(&key) {
+            if k.len() > 20 { if let Ok(v) = Self::open(&file, &k) { return Ok(v) } }
+        }
+        // Poškozený nebo chybějící klíč: hesla se zadají znovu, aplikace se ale musí otevřít.
+        if file.exists() { std::fs::rename(&file, dir.join("hesla-poskozena.json"))?; }
+        std::fs::remove_file(&key).ok();
+        let k = B64.encode(random::<32>());
+        let mut o = std::fs::OpenOptions::new(); o.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        std::io::Write::write_all(&mut o.open(&key)?, k.as_bytes())?;
+        Self::open(&file, &k)
+    }
     pub fn open(path: &Path, password: &str) -> Result<Self> {
         let data: HashMap<String, String> = if path.exists() {
             serde_json::from_slice(&std::fs::read(path)?).context("Soubor s hesly je poškozený")?
@@ -98,7 +91,7 @@ impl FileVault {
 
 impl Vault for FileVault {
     fn get(&self, key: &str) -> Result<String> {
-        let raw = B64.decode(self.data.lock().unwrap().get(key).context("Heslo není uložené")?)?;
+        let raw = B64.decode(self.data.lock().unwrap().get(key).ok_or(Missing)?)?;
         if raw.len() < 12 { bail!("Soubor s hesly je poškozený") }
         let plain = self.cipher.decrypt(Nonce::from_slice(&raw[..12]), &raw[12..]).map_err(|_| anyhow!("Heslo nejde dešifrovat"))?;
         Ok(String::from_utf8(plain)?)

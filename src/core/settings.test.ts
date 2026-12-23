@@ -48,6 +48,16 @@ describe('Odeslání se zdržením', () => {
     await s.connect(w.backend); s.outbox(at + 5000)
     await vi.waitFor(() => expect(w.w.sent).toHaveLength(1)); expect(w.w.sent[0].files).toEqual([file])
   })
+  it('účet bez hesla počká na přihlášení a pak zprávu odešle', async () => {
+    const one = await start(), id = draft(one.s), at = Date.now() + 1000
+    one.s.send(id, false, at); await one.s.syncState(true)
+    const w = await start(one.w.state), s = new Store(), call = w.backend.call, asked: any[] = []
+    w.backend.call = (async (m: string, p: any) => m === 'accounts.locked' ? ['a'] : m === 'accounts.password' ? (asked.push(p), null) : call(m, p)) as typeof call
+    await s.connect(w.backend); expect(s.ui.locked).toEqual(['a'])
+    s.outbox(at + 5000); expect(w.w.sent).toHaveLength(0)
+    await s.unlock('a', 'heslo'); expect(asked).toEqual([{ id: 'a', password: 'heslo' }]); expect(s.ui.locked).toEqual([])
+    s.outbox(at + 5000); await vi.waitFor(() => expect(w.w.sent).toHaveLength(1))
+  })
   it('při chybě zůstane koncept a sama se neopakuje; otevřený koncept čeká', async () => {
     const { s, w } = await start(), id = draft(s); w.fail = true
     s.send(id, false, Date.now() + 1000); s.set({ composeId: id }); s.outbox(Date.now() + 2000); expect(s.message(id)!.sendAt).toBeTruthy()
