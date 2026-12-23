@@ -32,6 +32,8 @@ export interface UI {
   moving?: string[]
   /** Hledat ve všech složkách, ne jen v otevřené. */
   everywhere: boolean; searching?: boolean
+  /** Aplikace bez účtu: nejdřív se jen ptá motoru, pak nabídne přidání účtu. */
+  welcome?: 'wait' | 'add'
   login?: boolean; syncing?: boolean; loadingOlder?: boolean; sending?: boolean; problems: string[]
 }
 const KEY = 'mailpoint.data'
@@ -43,6 +45,8 @@ export class Store {
   backend?: Backend
   /** Skutečné účty; jinak ukázková data. */
   live = false
+  /** Uživatel si otevřel ukázku sám. */
+  tour = false
   files = new Map<string, OutFile[]>()
   /** Původní HTML citované zprávy. Do sdíleného stavu nepatří, v případě potřeby se načte znovu. */
   quotes = new Map<string, string>()
@@ -140,8 +144,8 @@ export class Store {
     try {
       const accounts = await backend.call<Account[]>('accounts.list')
       if (accounts.length) await this.goLive(accounts)
-      else if (this.live) this.goDemo()
-    } catch (e) { this.problem(e) }
+      else { if (this.live) this.goDemo(); this.set({ welcome: this.tour ? undefined : 'add' }) }
+    } catch (e) { this.problem(e); if (!this.live) this.set({ welcome: 'add' }) }
   }
   private async goLive(accounts: Account[]) {
     if (!this.live) this.demo = this.data
@@ -152,7 +156,8 @@ export class Store {
     this.live = true
     this.data = { accounts, messages: [], labels, rules: [], events: [], tasks: [], arrivals: 0, folders: [] }
     this.lastFull = 0
-    this.set({ view: 'all', selection: [], composeId: undefined, undo: undefined, search: '', filter: 'all' })
+    this.tour = false
+    this.set({ welcome: undefined, dialog: undefined, section: 'mail', view: 'all', selection: [], composeId: undefined, undo: undefined, search: '', filter: 'all' })
     if (state) this.adopt(state); else this.scheduleState()
     await this.reload()
     void this.sync()
@@ -356,6 +361,7 @@ export class Store {
     return html
   }
 
+  openTour() { this.tour = true; this.set({ welcome: undefined }) }
   reset() { this.set({ view: 'all', selection: [], undo: undefined, composeId: undefined }); this.change(makeSample()) }
 
   // Dotazy

@@ -6,7 +6,7 @@ Emailový klient pro Mac a Windows. Běží celý v počítači: zprávy jsou v 
 
 ## Přidání účtu
 
-Více (tři tečky) → Účty → Přidat účet. Heslo zadávej jen tam.
+Při prvním spuštění se aplikace zeptá sama. Další účet přidáš přes Více (tři tečky) → Účty → Přidat účet. Heslo zadávej jen tam.
 
 - **Seznam:** v nastavení Emailu povol IMAP. Při dvoufázovém ověření použij heslo pro aplikaci.
 - **Gmail, iCloud:** vytvoř heslo pro aplikaci, běžné heslo nefunguje.

@@ -113,3 +113,19 @@ describe('Skutečná pošta', () => {
     expect(merge({ t: [x, y] }, { t: [x, y] }, { t: [x] })).toEqual({ t: [x] })
   })
 })
+
+describe('První spuštění', () => {
+  it('bez účtu nabídne přidání a po přidání zmizí ukázka', async () => {
+    const f = fake(), s = new Store(); let accounts: any[] = []
+    const call = f.backend.call
+    f.backend.call = (async (m: string, p: any) => { if (m === 'accounts.list') return accounts; return call(m, p) }) as typeof call
+    await s.connect(f.backend)
+    expect(s.ui.welcome).toBe('add')
+    s.openTour(); expect(s.ui.welcome).toBeUndefined()
+    accounts = [{ id: 'a', name: 'A', address: 'me@x.example', color: '#fff' }]
+    await s.connect(f.backend); await idle(s)
+    expect([s.live, s.ui.welcome, s.data.messages.length, s.data.accounts.length]).toEqual([true, undefined, 2, 1])
+    accounts = []; await s.connect(f.backend)
+    expect([s.live, s.ui.welcome]).toEqual([false, 'add'])
+  })
+})

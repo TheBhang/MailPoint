@@ -181,6 +181,13 @@ summary{color:var(--dim);margin-bottom:8px}
 .login form{align-items:stretch;text-align:center}
 .login img{margin:0 auto}
 .login label{text-align:left}
+.welcome{width:min(440px,100%);text-align:center}
+.welcome img{margin:4px auto 0}
+.welcome h1{font-size:21px}
+.welcome .form{text-align:left}
+.welcome footer .btn{width:100%;min-height:36px}
+.tour{color:var(--dim);text-decoration:underline;margin-top:2px}
+.tour:hover{color:var(--text)}
 .scope{display:flex;gap:6px;padding:7px 10px;border-bottom:1px solid var(--line);flex:none}
 .scope button{padding:3px 10px;border-radius:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .scope button:first-child{flex:none}

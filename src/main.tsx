@@ -7,6 +7,7 @@ import './styles.css'
 
 const inApp = '__TAURI_INTERNALS__' in window
 if (inApp) {
+  store.set({ welcome: 'wait' })
   void store.connect(appBackend)
   appBackend.onChange!(() => void store.sync(false))
   appBackend.onMailto!(url => store.mailto(url))

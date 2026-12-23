@@ -2,6 +2,8 @@
 (async () => {
   const say = (name, value) => window.__TAURI_INTERNALS__.invoke('test_report', { name, value: value ?? null, hide: false }), wait = ms => new Promise(r => setTimeout(r, ms))
   try {
+    const wait0 = q => new Promise((ok, no) => { let n = 0; const t = setInterval(() => { const e = document.querySelector(q); if (e) { clearInterval(t); ok(e) } else if (++n > 80) { clearInterval(t); no(Error('chybí ' + q)) } }, 100) })
+    ;(await wait0('.welcome .tour')).click(); await wait0('.row'); say('uvod', true)
     say('radku', document.querySelectorAll('.row').length)
     document.querySelector('.row').click(); await wait(500); say('zprava', document.querySelector('article').innerText.length)
     document.querySelector('[aria-label="Odpovědět"]').click(); await wait(500)

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, CheckSquare, CircleUser, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Palette, Plus, Search, Settings, Tag, Terminal, TriangleAlert, X } from 'lucide-react'
-import { Accounts, Login, SettingsDialog } from './Accounts'
+import { Accounts, Login, SettingsDialog, Welcome } from './Accounts'
 import { Compose } from './Compose'
 import { MessageList, MoveDialog, Reader, Sidebar, Toolbar } from './Mail'
 import { Calendar, EventDialog, Labels, Rules, Tasks } from './Panels'
@@ -66,6 +66,7 @@ export function App() {
   const tab = (id: typeof ui.section, label: string, icon: React.ReactNode) =>
     <button title={label} aria-label={label} aria-current={ui.section === id} className={ui.section === id ? 'on' : ''} onClick={() => { s.set({ section: id }); setDrawer(false) }}>{icon}</button>
   if (ui.login) return <Login />
+  if (ui.welcome) return ui.welcome === 'wait' ? <div className="login" data-tauri-drag-region /> : <Welcome />
   return <div className={`app${drawer ? ' drawer' : ''}${(style === 'focus' ? ui.selection.length : s.current) && ui.section === 'mail' ? ' reading' : ''}`}>
     <div className="top" data-tauri-drag-region>
       <button className="icon burger" aria-label="Složky" onClick={() => setDrawer(!drawer)}><MenuIcon size={20} /></button>
@@ -73,7 +74,7 @@ export function App() {
         onChange={e => s.set({ search: e.target.value, section: 'mail' })} onKeyDown={e => { if (e.key === 'Escape') { s.set({ search: '' }); e.currentTarget.blur() } }} />
         {ui.search && <button className="icon" aria-label="Vymazat hledání" onClick={() => s.set({ search: '' })}><X size={14} /></button>}</div>
       {ui.problems.length > 0 ? <button className="demo bad" title={ui.problems.join('\n')} onClick={() => s.set({ dialog: 'accounts' })}><TriangleAlert size={12} /> Problém s poštou</button>
-        : !s.live && <button className="demo" title="Zprávy jsou smyšlené a nic se neodesílá" onClick={() => s.set({ dialog: 'accounts' })}>Ukázka{s.backend && ' · Přidat účet'}</button>}
+        : !s.live && <button className="demo" title="Zprávy jsou smyšlené a nic se neodesílá" onClick={() => s.set(s.backend ? { welcome: 'add', composeId: undefined } : { dialog: 'accounts' })}>Ukázka{s.backend && ' · Přidat účet'}</button>}
     </div>
     {ui.section === 'mail' && (style === 'classic' || stacked) && <Toolbar />}
     <div className="body">
