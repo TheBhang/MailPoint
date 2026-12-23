@@ -10,13 +10,42 @@ pub trait Vault: Send + Sync {
     fn delete(&self, key: &str) -> Result<()>;
 }
 
+#[derive(Debug)]
+pub struct Missing;
+impl std::fmt::Display for Missing { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("Heslo není v klíčence. Zadej ho znovu v nastavení účtu.") } }
+impl std::error::Error for Missing {}
+
+/// Každé heslo čte z úložiště jen jednou za spuštění. I odmítnutí platí do dalšího spuštění, jinak by se systém ptal při každé kontrole pošty.
+pub struct Remember<V> { inner: V, seen: Mutex<HashMap<String, Option<String>>> }
+impl<V: Vault> Remember<V> { pub fn new(inner: V) -> Self { Remember { inner, seen: Default::default() } } }
+impl<V: Vault> Vault for Remember<V> {
+    fn get(&self, key: &str) -> Result<String> {
+        // Zámek drží i během dotazu, aby se neotevřelo víc oken najednou.
+        let mut seen = self.seen.lock().unwrap();
+        if !seen.contains_key(key) {
+            let v = match self.inner.get(key) { Err(e) if e.is::<Missing>() => return Err(e), r => r.ok() };
+            seen.insert(key.into(), v);
+        }
+        seen[key].clone().context("MailPoint nemá povolený přístup k heslu v Klíčence. Ukonči ho, spusť znovu a zvol „Vždy povolit“, nebo zadej heslo znovu v nastavení účtu.")
+    }
+    fn set(&self, key: &str, secret: &str) -> Result<()> {
+        let mut seen = self.seen.lock().unwrap();
+        // Odmítnutý záznam patří jiné verzi aplikace; nový bude patřit téhle.
+        if seen.get(key) == Some(&None) { self.inner.delete(key).ok(); }
+        self.inner.set(key, secret)?;
+        seen.insert(key.into(), Some(secret.into()));
+        Ok(())
+    }
+    fn delete(&self, key: &str) -> Result<()> { let mut seen = self.seen.lock().unwrap(); self.inner.delete(key)?; seen.remove(key); Ok(()) }
+}
+
 #[cfg(feature = "keychain")]
 pub struct Keychain;
 
 #[cfg(feature = "keychain")]
 impl Vault for Keychain {
     fn get(&self, key: &str) -> Result<String> {
-        keyring::Entry::new("MailPoint", key)?.get_password().context("Heslo není v klíčence")
+        keyring::Entry::new("MailPoint", key)?.get_password().map_err(|e| if matches!(e, keyring::Error::NoEntry) { Missing.into() } else { e.into() })
     }
     fn set(&self, key: &str, secret: &str) -> Result<()> {
         keyring::Entry::new("MailPoint", key)?.set_password(secret).context("Heslo nejde uložit do klíčenky")

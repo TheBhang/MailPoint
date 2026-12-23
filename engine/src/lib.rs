@@ -1,5 +1,4 @@
 //! Poštovní motor MailPointu. Rozhraní je jediná metoda `call`.
-mod ai;
 mod imap;
 mod oauth;
 mod spell;
@@ -69,7 +68,6 @@ struct Scan { key: String, name: String, fresh: Vec<u32>, last: u32 }
 type Slot = Arc<tokio::sync::Mutex<Option<(Imap, Instant)>>>;
 
 pub struct Engine {
-    ai: ai::Ai,
     db: Mutex<Connection>,
     vault: Arc<dyn Vault>,
     /// Zámek účtu drží i otevřené spojení, aby se kvůli každé změně znovu nepřihlašoval.
@@ -107,7 +105,7 @@ impl Engine {
             CREATE TABLE IF NOT EXISTS contacts(address TEXT PRIMARY KEY, name TEXT, n INTEGER);
             CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL, json TEXT NOT NULL);")?;
         let oauth_base = std::env::var("MP_TEST_OAUTH").ok().filter(|_| allow_insecure_local).unwrap_or(MICROSOFT.into());
-        Ok(Engine { ai: ai::Ai::new(std::env::var("MP_TEST_AI").ok().filter(|_| allow_insecure_local)), db: Mutex::new(db), vault, slots: Default::default(), tokens: Default::default(), allow_insecure_local, oauth_base })
+        Ok(Engine { db: Mutex::new(db), vault, slots: Default::default(), tokens: Default::default(), allow_insecure_local, oauth_base })
     }
 
     pub async fn call(&self, method: &str, p: Value) -> Result<Value> {
@@ -153,10 +151,6 @@ impl Engine {
             "state.get" => self.state_get(),
             "state.put" => self.state_put(p["rev"].as_i64().context("Chybí verze")?, &p["state"]),
             "spell.check" => { let words: Vec<String> = serde_json::from_value(p["words"].clone())?; Ok(tokio::task::spawn_blocking(move || spell::check(&words)).await?) }
-            "ai.status" => self.ai.status().await,
-            "ai.pull" => self.ai.download(&text("model")?).await,
-            "ai.run" => self.ai.run(&text("model")?, &text("system")?, &text("text")?).await,
-            "ai.stop" => { self.ai.stop(&text("what")?); Ok(Value::Null) }
             _ => bail!("Neznámá operace"),
         }
     }
@@ -853,6 +847,26 @@ mod tests {
         assert_eq!((h.as_str(), i.len(), i[0].2.as_slice()), ("<img src=\"cid:obrazek1@mailpoint\"><img src=\"data:image/x\">", 1, b"ABC".as_slice()));
     }
 
+    /// Odmítnuté heslo se nesmí ptát pořád dokola, nově zadané musí platit hned.
+    #[test]
+    fn asks_for_password_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        struct Fake { asked: AtomicUsize, deleted: AtomicUsize, allow: bool }
+        impl Vault for &'static Fake {
+            fn get(&self, key: &str) -> anyhow::Result<String> { self.asked.fetch_add(1, SeqCst); if key == "nic" { Err(vault::Missing.into()) } else if self.allow { Ok("tajne".into()) } else { anyhow::bail!("odmítnuto") } }
+            fn set(&self, _: &str, _: &str) -> anyhow::Result<()> { Ok(()) }
+            fn delete(&self, _: &str) -> anyhow::Result<()> { self.deleted.fetch_add(1, SeqCst); Ok(()) }
+        }
+        let fake = |allow| -> &'static Fake { Box::leak(Box::new(Fake { asked: 0.into(), deleted: 0.into(), allow })) };
+        let f = fake(false); let v = vault::Remember::new(f);
+        std::thread::scope(|s| for _ in 0..4 { s.spawn(|| assert!(v.get("a").is_err())); });
+        assert_eq!(f.asked.load(SeqCst), 1);
+        v.set("a", "nove").unwrap(); assert_eq!(f.deleted.load(SeqCst), 1); assert_eq!(v.get("a").unwrap(), "nove");
+        assert!(v.get("nic").is_err() && v.get("nic").is_err()); assert_eq!(f.asked.load(SeqCst), 3);
+        let f = fake(true); let v = vault::Remember::new(f);
+        for _ in 0..3 { assert_eq!(v.get("a").unwrap(), "tajne"); } assert_eq!(f.asked.load(SeqCst), 1);
+        v.delete("a").unwrap(); v.get("a").unwrap(); assert_eq!(f.asked.load(SeqCst), 2);
+    }
     #[cfg(feature = "keychain")]
     #[test]
     #[ignore = "sahá do systémové klíčenky"]

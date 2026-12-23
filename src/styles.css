@@ -249,10 +249,6 @@ summary{color:var(--dim);margin-bottom:8px}
 .ai{margin:10px 14px;border:1px solid var(--ink);border-radius:10px;background:var(--bg);display:flex;flex-direction:column;max-height:46%;flex:none}
 .ai header{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px}
 .ai header .icon{margin-left:auto}
-.ai form{display:flex;gap:8px;padding:0 12px 10px}
-.ai form input{flex:1;min-width:0;height:36px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);padding:0 10px}
-.settings progress{width:100%;accent-color:var(--ink)}
-.settings a.btn{text-decoration:none}
 .ai .out{overflow-y:auto;white-space:pre-wrap;padding:4px 14px 10px;line-height:1.5;user-select:text;-webkit-user-select:text}
 .ai mark{background:var(--on);color:inherit;border-radius:3px;padding:0 2px;font-weight:600}
 .ai p{padding:0 14px 8px}

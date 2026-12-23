@@ -1,6 +1,6 @@
 //! Obal aplikace: okno, upozornění, soubory a odkazy. Poštu obsluhuje motor přímo v zařízení.
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use mailpoint_engine::{vault::Keychain, Engine};
+use mailpoint_engine::{vault::{Keychain, Remember}, Engine};
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use tauri::{webview::NewWindowResponse, AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
@@ -170,7 +170,7 @@ fn open_engine(dir: PathBuf) -> anyhow::Result<Engine> {
         let test = PathBuf::from(test);
         return Engine::open(&test.join("posta.db"), Arc::new(mailpoint_engine::vault::FileVault::open(&test.join("hesla.json"), &password)?), true)
     }
-    Engine::open(&dir.join("posta.db"), Arc::new(Keychain), false)
+    Engine::open(&dir.join("posta.db"), Arc::new(Remember::new(Keychain)), false)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

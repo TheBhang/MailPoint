@@ -15,12 +15,6 @@
       const ai = async label => { button('Opravit nebo upravit text').click(); await wait(200); all('.menu button').find(b => b.innerText.includes(label)).click(); for (let i = 0; i < 60 && !one('.ai .out') && !one('.ai .error'); i++) await wait(100) }
       await ai('Opravit'); say('oprava', [one('.ai').innerText, all('.ai mark').map(x => x.innerText), all('.ai .unsure').map(x => x.innerText)]); one('.ai .unsure').click(); await wait(200); say('navrhy', all('.menu button').map(x => x.innerText)); all('.menu button')[0].click(); await wait(200); button('Použít').click(); await wait(300); say('po oprave', box.innerHTML)
       button('Opravit nebo upravit text').click(); await wait(200); const offers = all('.menu button').map(b => b.innerText.trim()); say('nabidka', offers); document.querySelector('.backdrop').click(); await wait(200)
-      if (offers.includes('Přeložit do angličtiny')) {
-        const out = async () => { for (let i = 0; i < 60 && (!one('.ai .out') || one('.ai [role=status]')); i++) await wait(100); return one('.ai .out')?.innerText }
-        await ai('Přeložit do angličtiny'); say('s modelem preklad', await out()); button('Zrušit').click(); await wait(200)
-        await ai('Prodloužit'); const rules = one('.ai .out').innerText; button('Zkusit s AI').click(); await wait(200); say('s modelem prodlouzeni', [rules !== await out(), one('.ai .out').innerText]); button('Zrušit').click(); await wait(200)
-        await (async () => { button('Opravit nebo upravit text').click(); await wait(200); all('.menu button').at(-1).click(); await wait(200) })(); fill(one('.ai form input'), 'poděkuj'); await wait(100); button('Napsat').click(); await wait(200); say('s modelem zadani', await out()); button('Zrušit').click(); await wait(200)
-      }
       await ai('Prodloužit'); button('Použít').click(); await wait(300); say('po prodlouzeni', box.innerHTML); one('.toast button').click(); await wait(300); say('zpet', box.innerHTML)
       const f = one('.compose input[data-files]'), d = new DataTransfer(); d.items.add(new File(['ahoj'], 'restart.txt')); f.files = d.files; f.dispatchEvent(new Event('change', { bubbles: true })); await wait(400)
       button('Odeslat později').click(); await wait(200); button('Vlastní čas…').click(); await wait(200)

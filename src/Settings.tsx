@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Settings as Gear, SpellCheck, Signature as Sign, Tag, Trash2, Upload, X } from 'lucide-react'
 import { Accounts } from './Accounts'
 import { Editor } from './Compose'
-import { MODELS, pickModel, type AiStatus } from './core/model'
 import { FONTS, OPTIONS, type Options } from './core/options'
 import type { Dialog } from './core/store'
 import { uid } from './core/types'
@@ -106,24 +105,6 @@ function Templates() {
     <footer>{s.data.templates && <button className="btn" onClick={() => s.set({ ask: { title: 'Vrátit původní šablony?', text: 'Vlastní šablony se smažou.', label: 'Vrátit', run: () => s.change({ templates: undefined }) } })}>Vrátit původní</button>}<button className="btn primary" onClick={() => s.change({ templates: [...list, { id: uid(), title: 'Nová šablona', text: 'Dobrý den,\n\n\n\n{podpis}' }] })}><Plus size={14} />Přidat šablonu</button></footer>
   </>
 }
-const gb = (n: number) => `${(n / 1e9).toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} GB`
-function Model() {
-  const s = useStore(), [st, setSt] = useState<AiStatus>(), [error, setError] = useState('')
-  const load = () => s.backend?.call<AiStatus>('ai.status').then(setSt, e => setError(String(e.message ?? e)))
-  useEffect(() => { void load(); const t = setInterval(load, 1500); return () => clearInterval(t) }, [])
-  if (!s.backend) return null
-  const pull = (model: string) => { setError(''); s.backend!.call('ai.pull', { model }).then(() => { s.setOpt('aiModel', model); void load() }, e => { setError(String(e.message ?? e)); void load() }) }
-  const name = (id: string) => MODELS.find(m => m.id === id)?.name ?? id
-  return <>
-    <h3>Jazykový model (volitelné)</h3>
-    <p className="dim">Všechno výše funguje i bez něj. S modelem jde navíc text překládat, psát podle zadání a volněji přeformulovat. Běží zdarma v tomto počítači a text se nikam neposílá.</p>
-    {st && !st.running && <div className="line"><span className="grow">Nejdřív je potřeba bezplatný program Ollama. Po spuštění ho tahle stránka sama najde.</span><a className="btn" href="https://ollama.com/download" target="_blank" rel="noreferrer">Stáhnout Ollamu</a></div>}
-    {st?.pull ? <><div className="line"><span className="grow">Stahuji {name(st.pull.model)}{st.pull.total > 0 && `: ${gb(st.pull.done)} z ${gb(st.pull.total)}`}</span><button className="btn" onClick={() => void s.backend!.call('ai.stop', { what: 'pull' })}>Zastavit</button></div><progress max={st.pull.total || undefined} value={st.pull.total ? st.pull.done : undefined} /></>
-      : st?.running && <>{st.models.length > 0 && <Row name="Používat"><select value={pickModel(st, s.opt('aiModel'))} onChange={e => s.setOpt('aiModel', e.target.value)}>{st.models.map(m => <option key={m.name} value={m.name}>{name(m.name)} ({gb(m.size)})</option>)}</select></Row>}
-        {MODELS.filter(m => !st.models.some(x => x.name === m.id)).map(m => <div className="set" key={m.id}><span>{m.name}<small>{m.note}</small></span><button className="btn" onClick={() => pull(m.id)}><Download size={14} />Stáhnout {m.size}</button></div>)}</>}
-    {error && <p className="error">{error}</p>}
-  </>
-}
 function Words() {
   const s = useStore(), [word, setWord] = useState(''), list = s.learned, clean = word.trim()
   return <>
@@ -132,7 +113,6 @@ function Words() {
     <h3>Vlastní slova</h3>
     <form className="line" onSubmit={e => { e.preventDefault(); s.learn(clean, true); setWord('') }}><input className="grow" aria-label="Nové slovo" placeholder="Jméno, značka, odborný výraz…" value={word} onChange={e => setWord(e.target.value)} /><button className="btn" disabled={!/^\p{L}+$/u.test(clean)}><Plus size={14} />Přidat</button></form>
     {list.map(w => <div className="line" key={w}><span className="grow">{w}</span><button className="icon" aria-label={`Odebrat ${w}`} onClick={() => s.learn(w, false)}><Trash2 size={15} /></button></div>)}
-    <Model />
   </>
 }
 function Notices() {

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { diffWords, fix, longer, patchTexts, rephrase, shorter, TASKS } from './text'
-import { pickModel, prompt, tidy, writePrompt } from './model'
 import type { Backend } from './backend'
 import { Store } from './store'
 
@@ -24,13 +23,6 @@ describe('Úpravy textu', () => {
     expect(r.text).toBe('Dobrý den,\n\nposílám soubor, který jste chtěli, a myslím, že je hotový. Prosím, abyste mi napsali v 10.30 na a.b@c.cz. Volal pan Novak xyzq')
     expect(r.open).toEqual({ Novak: ['Novák'], xyzq: ['xyz', 'xyl'] })
     expect((await fix('xyzq', check, w => w === 'xyzq')).open).toEqual({}); expect((await fix('to je', check, undefined, false)).text).toBe('to je')
-  })
-  it('volitelný model', () => {
-    expect(tidy('<think>hm</think>\n<text>\nAhoj **světe**\n</text>')).toBe('Ahoj světe'); expect(tidy('„Ahoj.“', 'ahoj')).toBe('Ahoj.')
-    expect(prompt('longer', 'abc')).toMatchObject({ system: expect.stringContaining('Rozepiš'), text: '<text>\nabc\n</text>' })
-    expect(writePrompt('poděkuj', { subject: 'S', quoteText: 'Od X:\n\n> text' } as any, 'Eva', true).text).toContain('Od X:\n\ntext')
-    const s = (n: string[]) => ({ running: true, pull: null, models: n.map(name => ({ name, size: 1 })) })
-    expect([pickModel(s(['x', 'gemma3:4b']), ''), pickModel(s(['x', 'gemma3:4b']), 'x'), pickModel(s([]), '')]).toEqual(['gemma3:4b', 'x', undefined])
   })
   it('správný text nechá být', async () => {
     for (const t of ['Přijdu, i když prší, protože musím.', 'Schůzka 23. prosince v 8.30 (např. u nás) platí.', 'To je věc, o které jsme mluvili, a bez níž to nejde.', 'Web www.a.cz a cena 1.500,50 Kč :-)', 'Dům, ve kterém bydlím, se prodal.', 'Udělám to, jen když budu moct.', 'Díky! Ozvu se...', 'Tak, že to půjde.', 'a) první, b) druhý'.replace('a)', 'A)')]) expect((await fix(t, check)).text).toBe(t)
