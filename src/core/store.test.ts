@@ -30,7 +30,7 @@ describe('Store', () => {
   it('použije pravidla, prázdné přeskočí', () => {
     const s = new Store()
     s.change({ rules: [...s.data.rules, { id: 'x', name: '', enabled: true, field: 'body', contains: ' ', moveTo: 'trash', markRead: false, flag: false }] })
-    s.refresh(); const m = s.data.messages.at(-1)!
+    s.refresh(); const m = s.data.messages.slice(-1)[0]!
     expect(m.folder).toBe('inbox'); expect(m.labelIds).toEqual(['faktury'])
   })
   it('odpoví všem bez vlastní adresy a kontroluje příjemce', () => {
@@ -48,7 +48,7 @@ describe('Store', () => {
   })
   it('uloží a načte data', () => {
     const mem = memory(); new Store(mem).addTask('Test')
-    expect(new Store(mem).data.tasks.at(-1)!.title).toBe('Test')
+    expect(new Store(mem).data.tasks.slice(-1)[0]!.title).toBe('Test')
   })
   it('smazání štítku uklidí odkazy', () => {
     const s = new Store(); s.deleteLabel('faktury')

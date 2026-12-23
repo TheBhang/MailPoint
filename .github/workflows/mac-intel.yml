@@ -1,0 +1,50 @@
+# Sestaví a vyzkouší verzi pro Macy s procesorem Intel na skutečném Intel Macu.
+name: Mac Intel
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: test "$(uname -m)" = x86_64
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: cargo test -p mailpoint
+      - name: Motor proti zkušebnímu poštovnímu serveru
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q pymap aiosmtpd
+          MP_PYTHON="$RUNNER_TEMP/venv/bin/python" scripts/test-mail.sh cargo test -p mailpoint-engine
+      - run: npm run tauri build -- --debug --no-bundle
+      - name: Zkouška uvnitř okna
+        run: |
+          MP_TEST_JS=scripts/smoke.js target/debug/mailpoint > smoke.log 2>&1 & P=$!
+          for i in $(seq 40); do sleep 1; grep -qE 'HOTOVO|CHYBA' smoke.log && break; done
+          kill $P || true
+          cat smoke.log
+          grep -q HOTOVO smoke.log
+      - run: npm run tauri build -- --bundles app
+      - name: Zabalit, spustit a vyfotit
+        run: |
+          A=target/release/bundle/macos/MailPoint.app
+          test "$(lipo -archs $A/Contents/MacOS/mailpoint)" = x86_64
+          codesign --verify --deep --strict $A
+          ditto -c -k --keepParent $A MailPoint-0.3.0-mac-intel.zip
+          open $A
+          sleep 12
+          pgrep -x mailpoint
+          screencapture -x snimek.png || true
+          pkill -x mailpoint
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MailPoint-Mac-Intel
+          path: |
+            MailPoint-0.3.0-mac-intel.zip
+            snimek.png
+          if-no-files-found: error

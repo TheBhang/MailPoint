@@ -6,7 +6,7 @@ import {
 import { REPLIES, summarize } from './core/assistant'
 import { ME } from './core/sample'
 import { fmtDateTime, parseView } from './core/store'
-import { FOLDERS, type Filter, type Folder, type Message, type Role, type View } from './core/types'
+import { FOLDERS, uid, type Filter, type Folder, type Message, type Role, type View } from './core/types'
 import { Avatar, cleanHtml, dayKey, isPhone, prefs, Menu, Modal, Popup, Split, store, time, toInput, useStore, type Item } from './ui'
 
 const icons: Record<Role, typeof Inbox> = { inbox: Inbox, sent: Send, drafts: FileText, archive: Archive, spam: ShieldX, trash: Trash2 }
@@ -38,7 +38,7 @@ const quickItems = (ids: string[]): Item[] => {
     { label: 'Vytvořit událost', icon: <CalendarPlus size={14} />, disabled: !m, run: () => m && store.newEvent(Date.now(), m) },
     { label: 'Vytvořit pravidlo z odesílatele', icon: <ListChecks size={14} />, disabled: !m, run: () => {
       if (!m) return
-      store.change({ rules: [...store.data.rules, { id: crypto.randomUUID(), name: `Od: ${m.fromName}`, enabled: false, field: 'sender', contains: m.fromAddress, markRead: false, flag: false }] })
+      store.change({ rules: [...store.data.rules, { id: uid(), name: `Od: ${m.fromName}`, enabled: false, field: 'sender', contains: m.fromAddress, markRead: false, flag: false }] })
       store.set({ dialog: 'rules' })
     } },
   ]

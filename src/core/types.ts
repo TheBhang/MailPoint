@@ -46,4 +46,5 @@ export interface MailData {
 /** all | unread | flagged | snoozed | folder:<účet>:<složka> | label:<id> */
 export type View = string
 export type Filter = 'all' | 'unread' | 'flagged' | 'attachments'
-export const uid = () => crypto.randomUUID()
+/** Bez crypto.randomUUID, které WebKit na starším macOS nemá. */
+export const uid = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')

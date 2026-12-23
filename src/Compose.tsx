@@ -11,7 +11,7 @@ const read = (f: File) => new Promise<string>((ok, no) => { const r = new FileRe
 
 function AddressInput({ label, value, put, invalid, focus }: { label: string; value: string; put: (v: string) => void; invalid: boolean; focus?: boolean }) {
   const s = useStore(), [open, setOpen] = useState(false), [at, setAt] = useState(0)
-  const parts = value.split(/[,;]/), q = fold(parts.at(-1)!.trim()), used = splitList(value).slice(0, -1).map(x => x.toLowerCase())
+  const parts = value.split(/[,;]/), q = fold(parts[parts.length - 1].trim()), used = splitList(value).slice(0, -1).map(x => x.toLowerCase())
   const list = open && q.length > 0 ? s.contacts.filter(c => !used.includes(c.address) && fold(`${c.name} ${c.address}`).split(/[\s@.]+/).concat(c.address).some(w => w.startsWith(q)) && c.address !== q).slice(0, 6) : []
   const pick = (a: string) => { put([...parts.slice(0, -1).map(x => x.trim()), a].join(', ') + ', '); setAt(0) }
   return <label className="address">{label}<input autoFocus={focus} type="text" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={value} aria-invalid={invalid} role="combobox" aria-expanded={list.length > 0}

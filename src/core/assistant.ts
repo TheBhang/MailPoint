@@ -6,7 +6,7 @@ import type { Message } from './types'
  */
 export function summarize(m: Message): string[] {
   const sentences = m.body.split('\n').filter(l => l.trim() && !l.startsWith('>'))
-    .flatMap(l => l.split(/(?<=[.!?])\s+(?=\p{Lu})/u)).map(s => s.trim()).filter(s => s.length > 12)
+    .flatMap(l => l.replace(/([.!?])\s+(?=\p{Lu})/gu, '$1\n').split('\n')).map(s => s.trim()).filter(s => s.length > 12)
   const score = (s: string) =>
     (/\d/.test(s) ? 2 : 0) + (s.includes('?') ? 2 : 0) + (/pros|potřeb|potvr|termín|splatnost/i.test(s) ? 2 : 0)
   return sentences.map((s, i) => ({ s, i })).sort((a, b) => score(b.s) - score(a.s) || a.i - b.i)

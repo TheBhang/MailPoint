@@ -459,9 +459,9 @@ export class Store {
   private remove(ids: string[], text: string, f: (m: Message) => Partial<Message>, advance = true) {
     if (!ids.length) return
     const list = this.visible, gone = new Set(ids)
-    const last = list.findLastIndex(m => gone.has(m.id))
+    const last = list.reduce((at, m, i) => gone.has(m.id) ? i : at, -1)
     const free = (m: Message) => !gone.has(m.id)
-    const next = last < 0 ? undefined : list.slice(last + 1).find(free) ?? list.slice(0, last).findLast(free)
+    const next = last < 0 ? undefined : list.slice(last + 1).find(free) ?? list.slice(0, last).reverse().find(free)
     const before = this.data.messages.filter(m => gone.has(m.id))
     this.update(ids, f)
     if (this.ui.selection.some(x => gone.has(x))) {
