@@ -6,6 +6,11 @@
     document.querySelector('.row').click(); await wait(500); say('zprava', document.querySelector('article').innerText.length)
     document.querySelector('[aria-label="Odpovědět"]').click(); await wait(500)
     document.querySelector('.editor').focus(); document.execCommand('insertText', false, 'Zkouška'); say('editor', document.querySelector('.editor').innerText.trim())
+    const keys = k => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey: true, bubbles: true }))
+    for (const n of ['Čistý', 'Technický', 'Soustředěný', 'Klasický']) {
+      keys('k'); await wait(300); [...document.querySelectorAll('.targets button')].find(b => b.innerText.startsWith('Motiv: ' + n)).click(); await wait(300)
+      say('motiv', [document.documentElement.dataset.look, document.querySelectorAll('.row').length, !!document.querySelector('article'), getComputedStyle(document.body).backgroundColor])
+    }
     say('ucty', await window.__TAURI_INTERNALS__.invoke('call', { method: 'accounts.list', params: {} }))
     say('HOTOVO')
   } catch (e) { say('CHYBA', e.message) }

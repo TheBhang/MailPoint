@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Archive, ArrowLeft, CalendarPlus, CheckSquare, ChevronDown, ChevronRight, Clock, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Inbox, Printer,
-  ListChecks, Mail as MailIcon, MailOpen, Paperclip, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, Sparkles, Star, Tag, Trash2, X, Zap,
+  Archive, ArrowLeft, CalendarPlus, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Inbox, Printer,
+  ListChecks, Mail as MailIcon, MailOpen, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, Sparkles, Star, Tag, Trash2, X, Zap,
 } from 'lucide-react'
 import { REPLIES, summarize } from './core/assistant'
 import { ME } from './core/sample'
 import { fmtDateTime, parseView } from './core/store'
 import { FOLDERS, uid, type Filter, type Folder, type Message, type Role, type View } from './core/types'
-import { Avatar, cleanHtml, dayKey, isPhone, prefs, Menu, Modal, Popup, Split, store, time, toInput, useStore, type Item } from './ui'
+import { Avatar, cleanHtml, dayKey, isPhone, look, prefs, Menu, Modal, Popup, Split, store, time, toInput, useStore, type Item } from './ui'
 
 const icons: Record<Role, typeof Inbox> = { inbox: Inbox, sent: Send, drafts: FileText, archive: Archive, spam: ShieldX, trash: Trash2 }
 const Dot = ({ color }: { color: string }) => <span className="dot" style={{ background: color }} />
@@ -64,22 +64,51 @@ export function Toolbar() {
   const [snooze, setSnooze] = useState(false)
   const i = 15
   return <div className="toolbar" role="toolbar" aria-label="Akce">
-    <Split primary icon={<Plus size={i} />} label="Nový" run={() => s.newDraft()} items={[
+    <Split primary icon={<Plus size={i} />} label="Nový" hint="N" run={() => s.newDraft()} items={[
       { label: 'Zpráva', icon: <MailIcon size={14} />, run: () => s.newDraft() },
       { label: 'Událost', icon: <CalendarPlus size={14} />, run: () => s.newEvent() },
       { label: 'Úkol', icon: <CheckSquare size={14} />, run: () => s.set({ section: 'tasks' }) }]} />
     <Split icon={<RefreshCw size={i} className={s.ui.syncing ? 'spin' : ''} />} label="Obnovit" disabled={s.ui.syncing} run={() => s.refresh()} />
-    <Split icon={<Reply size={i} />} label="Odpovědět" disabled={!m} run={() => m && s.respond('reply', m)} items={replies(m).map(r => ({ label: `Šablona: ${r.title}`, run: () => m && s.respond('reply', m, r.text) }))} />
-    <Split icon={<ReplyAll size={i} />} label="Odpovědět všem" disabled={!m} run={() => m && s.respond('all', m)} />
-    <Split icon={<Forward size={i} />} label="Přeposlat" disabled={!m} run={() => m && s.respond('forward', m)} />
+    <Split icon={<Reply size={i} />} label="Odpovědět" hint="R" disabled={!m} run={() => m && s.respond('reply', m)} items={replies(m).map(r => ({ label: `Šablona: ${r.title}`, run: () => m && s.respond('reply', m, r.text) }))} />
+    <Split icon={<ReplyAll size={i} />} label="Odpovědět všem" hint="A" disabled={!m} run={() => m && s.respond('all', m)} />
+    <Split icon={<Forward size={i} />} label="Přeposlat" hint="F" disabled={!m} run={() => m && s.respond('forward', m)} />
     <Split icon={<Flag size={i} />} label="Označit" disabled={none} run={() => s.toggle(ids, 'flagged')} items={[...markItems(ids), ...labelItems(ids)]} />
     <Split icon={<Pin size={i} />} label="Připnout" disabled={none} run={() => s.toggle(ids, 'pinned')} />
-    <Split icon={<Archive size={i} />} label="Archivovat" disabled={none} run={() => s.move(ids, 'archive')} />
-    <Split icon={<FolderInput size={i} />} label="Přesunout" disabled={none} run={() => s.set({ moving: ids })} />
+    <Split icon={<Archive size={i} />} label="Archivovat" hint="E" disabled={none} run={() => s.move(ids, 'archive')} />
+    <Split icon={<FolderInput size={i} />} label="Přesunout" hint="M" disabled={none} run={() => s.set({ moving: ids })} />
     <Split icon={<Clock size={i} />} label="Odložit" disabled={none} run={() => setSnooze(true)} items={snoozeItems(ids, () => setSnooze(true))} />
     <Split icon={<Zap size={i} />} label="Rychlá akce" disabled={none} run={() => quickItems(ids)[1].run()} items={quickItems(ids)} />
-    <Split icon={<Trash2 size={i} />} label="Smazat" disabled={none} run={() => s.trash(ids)} />
+    <Split icon={<Trash2 size={i} />} label="Smazat" hint="Del" disabled={none} run={() => s.trash(ids)} />
     {snooze && <SnoozeDialog ids={ids} close={() => setSnooze(false)} />}
+  </div>
+}
+
+/** Akce u zprávy pro motivy bez horní lišty. Pracují s celým výběrem. */
+function Actions() {
+  const s = useStore(), ids = s.ui.selection, m = s.current, [snooze, setSnooze] = useState(false), i = 17
+  if (!ids.length) return null
+  return <div className="actions" role="toolbar" aria-label="Akce se zprávou">
+    {m && <button className="btn primary" onClick={() => s.respond('reply', m)}><Reply size={15} />Odpovědět</button>}
+    {m && <button className="icon" title="Odpovědět všem" aria-label="Odpovědět všem" onClick={() => s.respond('all', m)}><ReplyAll size={i} /></button>}
+    {m && <button className="icon" title="Přeposlat" aria-label="Přeposlat" onClick={() => s.respond('forward', m)}><Forward size={i} /></button>}
+    <button className="icon" title="Archivovat" aria-label="Archivovat" onClick={() => s.move(ids, 'archive')}><Archive size={i} /></button>
+    <button className="icon" title="Odložit" aria-label="Odložit" onClick={() => setSnooze(true)}><Clock size={i} /></button>
+    <button className="icon" title="Přesunout do složky" aria-label="Přesunout do složky" onClick={() => s.set({ moving: ids })}><FolderInput size={i} /></button>
+    <button className="icon" title="Smazat" aria-label="Smazat" onClick={() => s.trash(ids)}><Trash2 size={i} /></button>
+    <Menu title="Další akce" className="icon" items={[...markItems(ids), { label: 'Připnout / odepnout', icon: <Pin size={14} />, run: () => s.toggle(ids, 'pinned') }, ...quickItems(ids), ...labelItems(ids)]}><MoreHorizontal size={i} /></Menu>
+    {snooze && <SnoozeDialog ids={ids} close={() => setSnooze(false)} />}
+  </div>
+}
+/** Soustředěný motiv: zpráva zabírá celé okno, listuje se odsud. */
+function FocusBar() {
+  const s = useStore(), list = s.visible, i = list.findIndex(m => m.id === s.ui.selection[0]), many = s.ui.selection.length > 1
+  const go = (d: number) => s.select(list[i + d].id)
+  return <div className="focusbar">
+    <button className="btn" onClick={() => s.set({ selection: [] })}><ArrowLeft size={15} />{s.title()}</button>
+    {!many && <><button className="icon" title="Předchozí zpráva (K)" aria-label="Předchozí zpráva" disabled={i < 1} onClick={() => go(-1)}><ChevronLeft size={18} /></button>
+      <span className="dim">{i < 0 ? '' : `${i + 1} z ${list.length}`}</span>
+      <button className="icon" title="Další zpráva (J)" aria-label="Další zpráva" disabled={i < 0 || i >= list.length - 1} onClick={() => go(1)}><ChevronRight size={18} /></button></>}
+    <Actions />
   </div>
 }
 
@@ -111,6 +140,7 @@ export function Sidebar({ done }: { done: () => void }) {
   }
   return <nav className="sidebar" aria-label="Složky">
     <h1>Pošta</h1>
+    <button className="btn primary write" onClick={() => { s.newDraft(); done() }}><Pencil size={15} />Nová zpráva</button>
     <div className="group"><Star size={15} />Oblíbené</div>
     {row('all', 'Vše doručené', <Inbox size={15} />)}{row('unread', 'Nepřečtené', <MailIcon size={15} />)}
     {row('flagged', 'S příznakem', <Flag size={15} />)}{row('snoozed', 'Odložené', <Clock size={15} />)}
@@ -170,7 +200,7 @@ export function MessageList() {
   const [ctx, setCtx] = useState<{ x: number; y: number }>()
   const [snooze, setSnooze] = useState(false)
   const box = useRef<HTMLDivElement>(null), [scroll, setScroll] = useState({ top: 0, height: 900 })
-  const rowH = isPhone() ? 64 : 48, headH = 26, day = new Date().toDateString()
+  const style = look(), rowH = isPhone() ? 64 : { classic: 48, clean: 76, tech: 24, focus: 50 }[style], headH = { classic: 26, clean: 34, tech: 22, focus: 38 }[style], day = new Date().toDateString()
   // Kreslí se jen viditelné řádky, takže nevadí ani desítky tisíc zpráv.
   const { lines, total, tops } = useMemo(() => {
     const lines: Line[] = [], tops = new Map<string, number>()
@@ -181,7 +211,7 @@ export function MessageList() {
       lines.push({ top, m }); tops.set(m.id, top); top += rowH
     }
     return { lines, total: top, tops }
-  }, [list, rowH, day])
+  }, [list, rowH, headH, day])
   const shown = useMemo(() => {
     let lo = 0, hi = lines.length
     while (lo < hi) { const mid = (lo + hi) >> 1; if (lines[mid].top < scroll.top - 500) lo = mid + 1; else hi = mid }
@@ -189,7 +219,7 @@ export function MessageList() {
     for (let i = lo; i < lines.length && lines[i].top < scroll.top + scroll.height + 500; i++) out.push(lines[i])
     return out
   }, [lines, scroll])
-  const measure = () => { const b = box.current; if (b) setScroll(p => p.top === b.scrollTop && p.height === b.clientHeight ? p : { top: b.scrollTop, height: b.clientHeight }) }
+  const measure = () => { const b = box.current; if (b?.clientHeight) setScroll(p => p.top === b.scrollTop && p.height === b.clientHeight ? p : { top: b.scrollTop, height: b.clientHeight }) }
   useLayoutEffect(() => { measure(); const o = new ResizeObserver(measure); o.observe(box.current!); return () => o.disconnect() }, [])
   useLayoutEffect(() => { box.current!.scrollTop = 0; measure() }, [s.ui.view, s.ui.search, s.ui.filter])
   useEffect(() => {
@@ -229,7 +259,7 @@ export function MessageList() {
     <div className="rows" ref={box} onScroll={measure}>
       {!list.length && <p className="empty">{s.ui.search || s.ui.filter !== 'all' ? 'Nic neodpovídá hledání nebo filtru.' : s.ui.syncing ? 'Stahuji poštu…' : 'Tady nic není.'}</p>}
       <div style={{ height: total, position: 'relative' }}>{shown.map(l => {
-        if ('head' in l) return <h3 key={`h${l.head}`} style={{ top: l.top }}>{l.head}</h3>
+        if ('head' in l) return <h3 key={`h${l.head}`} style={{ top: l.top, height: headH }}>{l.head}</h3>
         const m = l.m, on = picked.has(m.id)
         const outgoing = m.folder === 'sent' || m.folder === 'drafts'
         const who = outgoing ? m.to || 'Bez příjemce' : m.fromName
@@ -239,11 +269,16 @@ export function MessageList() {
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(m, false) } }}
           onContextMenu={e => { e.preventDefault(); if (!on) s.set({ selection: [m.id] }); setCtx({ x: e.clientX, y: e.clientY }) }}>
           <Avatar name={who} />
-          <span className="mid"><span className="who">{who}</span><span className="subj">{m.subject || '(bez předmětu)'}</span></span>
+          <span className="mid"><span className="who">{who}</span><span className="subj">{m.subject || '(bez předmětu)'}</span>
+            {style !== 'classic' && <span className="snip">{m.body.slice(0, 260).replace(/\s+/g, ' ')}</span>}</span>
           <span className="end"><time>{m.snoozedUntil ? fmtDateTime(m.snoozedUntil) : shortDate(m)}</time><span className="marks">
             {m.attachments.length > 0 && <Paperclip size={12} />}{m.flagged && <Flag size={12} className="flag" />}{m.pinned && <Pin size={12} />}
             {m.labelIds.map(l => <Tag key={l} size={12} style={{ color: s.label(l)?.color, fill: s.label(l)?.color }} />)}
             <Dot color={s.account(m.accountId)?.color ?? '#888'} /></span></span>
+          {(style === 'clean' || style === 'focus') && <span className="quick" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+            <button className="icon" tabIndex={-1} title="Archivovat" aria-label={`Archivovat: ${m.subject}`} onClick={() => s.move([m.id], 'archive', false)}><Archive size={16} /></button>
+            <button className="icon" tabIndex={-1} title={m.unread ? 'Označit jako přečtené' : 'Označit jako nepřečtené'} aria-label={`Přečtené: ${m.subject}`} onClick={() => s.toggle([m.id], 'unread')}>{m.unread ? <MailOpen size={16} /> : <MailIcon size={16} />}</button>
+            <button className="icon" tabIndex={-1} title="Smazat" aria-label={`Smazat: ${m.subject}`} onClick={() => s.trash([m.id], false)}><Trash2 size={16} /></button></span>}
         </div>
       })}</div>
       {older.length > 0 && <button className="btn older" disabled={s.ui.loadingOlder} onClick={() => void s.older()}>{s.ui.loadingOlder ? 'Stahuji…' : 'Načíst starší zprávy'}</button>}
@@ -277,13 +312,15 @@ export function Reader() {
     store.backend!.call<{ text: string; html: string | null; note: string | null }>('mail.body', { id }).then(b => on && setFull({ id, ...b }), e => on && setFull({ id, text: '', error: String(e.message ?? e) }))
     return () => { on = false }
   }, [id])
-  if (!m) return <main className="reader blank"><MailIcon size={42} strokeWidth={1} /><p>{s.ui.selection.length > 1 ? `Vybráno zpráv: ${s.ui.selection.length}` : 'Vyber zprávu ze seznamu.'}</p></main>
+  const style = look()
+  if (!m) return <main className="reader blank">{style === 'focus' && s.ui.selection.length > 1 && <FocusBar />}{style === 'clean' && <Actions />}<MailIcon size={42} strokeWidth={1} /><p>{s.ui.selection.length > 1 ? `Vybráno zpráv: ${s.ui.selection.length}` : 'Vyber zprávu ze seznamu.'}</p></main>
   const ids = [m.id], loaded = full?.id === m.id ? full : undefined, html = s.live ? loaded?.html : undefined
   const download = (i: number) => s.live ? void s.backend!.saveAttachment(m.id, m.attachments[i].index ?? i).then(f => s.toast(`Uloženo do Stažených: ${f.name}`, undefined, f.path && s.backend?.reveal ? { label: 'Ukázat', run: () => s.backend!.reveal!(f.path!) } : undefined), e => s.toast(String(e.message ?? e))) : s.toast('Ukázková příloha nemá obsah.')
   const thread = m.thread ? s.data.messages.filter(x => x.thread === m.thread && x.accountId === m.accountId && x.folder !== 'trash').sort((a, b) => a.date - b.date) : []
   const trusted = prefs.get('trusted').split('\n'), show = images === m.id || trusted.includes(m.fromAddress.toLowerCase()) && m.folder !== 'spam'
   const serverDraft = m.folder.startsWith('x:') && s.folderTitle(m.accountId, m.folder) === 'Koncepty na serveru'
   return <main className="reader" aria-label="Zpráva">
+    {style === 'focus' && <FocusBar />}{style === 'clean' && <Actions />}
     <div className="phonebar">
       <button className="icon" aria-label="Zpět na seznam" onClick={() => s.set({ selection: [] })}><ArrowLeft size={20} /></button><span />
       <button className="icon" aria-label="Archivovat" onClick={() => s.move(ids, 'archive', false)}><Archive size={19} /></button>

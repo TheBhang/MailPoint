@@ -13,6 +13,17 @@ Více (tři tečky) → Účty → Přidat účet. Heslo zadávej jen tam.
 - **Vlastní doména:** adresy serverů jsou odhad. Pokud nesedí, opiš je z eM Clientu (Nastavení → Účty → IMAP a SMTP).
 - **Outlook, Hotmail, Microsoft 365:** na portal.azure.com → App registrations → New registration. Typ účtů „any organizational directory and personal Microsoft accounts“. V Authentication povol „Allow public client flows“. Do MailPointu vlož „Application (client) ID“. Firma může takové přihlášení zakázat.
 
+## Motivy
+
+Více → Motiv a barvy. Každý motiv má jiné rozložení i ovládání a pamatuje si vlastní barvy.
+
+- **Klasický:** lišta se všemi akcemi a tři sloupce.
+- **Čistý:** bez lišty, akce jsou u zprávy.
+- **Technický:** hustá tabulka, zpráva pod ní, zkratky a stavový řádek.
+- **Soustředěný:** seznam přes celé okno, zpráva se otevře místo něj.
+
+⌘K nebo Ctrl+K otevře ve všech motivech seznam všech příkazů.
+
 ## Přechod z eM Clientu
 
 Pošta zůstává na serveru, takže se po přidání účtu stáhne sama. Oba programy mohou běžet vedle sebe.

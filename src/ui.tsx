@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { ChevronDown, X } from 'lucide-react'
 import DOMPurify from 'dompurify'
 import { Store } from './core/store'
+import { colorsOf, derive, readAppearance, type Appearance, type Look } from './core/theme'
 
 export const store = new Store(window.localStorage)
 export const cleanHtml = (html: string) => DOMPurify.sanitize(html, { FORCE_BODY: true, ADD_TAGS: ['style'], FORBID_TAGS: ['form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'meta', 'base', 'link'] })
@@ -12,6 +13,23 @@ export const prefs = {
   get: (k: 'notify' | 'trusted', d = '') => localStorage.getItem(`mailpoint.${k}`) ?? d,
   set: (k: 'notify' | 'trusted', v: string) => { localStorage.setItem(`mailpoint.${k}`, v); store.set({}) },
 }
+const small = window.matchMedia('(max-width: 760px)'), night = window.matchMedia('(prefers-color-scheme: dark)')
+let appearance = readAppearance(localStorage.getItem('mailpoint.look'), localStorage.getItem('mailpoint.theme'))
+export const isDark = (mode: string) => mode === 'auto' ? night.matches : mode === 'dark'
+function paint() {
+  const root = document.documentElement, c = colorsOf(appearance), dark = isDark(c.mode)
+  root.dataset.look = look(); root.style.colorScheme = dark ? 'dark' : 'light'
+  for (const [k, v] of Object.entries(derive(c, dark))) root.style.setProperty(`--${k}`, v)
+}
+/** V úzkém okně platí vždy mobilní rozložení, motiv tam mění jen barvy. */
+export const look = (): Look => small.matches ? 'classic' : appearance.look
+export const getAppearance = () => appearance
+export function setAppearance(a: Appearance) {
+  appearance = a; localStorage.setItem('mailpoint.look', JSON.stringify(a)); paint(); store.set({})
+}
+for (const m of [small, night]) m.addEventListener('change', () => { paint(); store.set({}) })
+paint()
+
 export const useStore = () => { useSyncExternalStore(store.subscribe, store.snapshot); return store }
 export const isPhone = () => window.matchMedia('(max-width: 760px)').matches
 
@@ -55,17 +73,17 @@ export function Popup({ items, pos, close }: { items: Item[]; pos: { x: number; 
   </>
 }
 
-export function Split({ icon, label, run, items, primary, disabled }: { icon: ReactNode; label: string; run: () => void; items?: Item[]; primary?: boolean; disabled?: boolean }) {
+export function Split({ icon, label, run, items, primary, disabled, hint }: { hint?: string; icon: ReactNode; label: string; run: () => void; items?: Item[]; primary?: boolean; disabled?: boolean }) {
   return <div className={`split${primary ? ' primary' : ''}`}>
-    <button onClick={run} title={label} aria-label={label} disabled={disabled}>{icon}<span>{label}</span></button>
+    <button onClick={run} title={label} aria-label={label} disabled={disabled}>{icon}<span>{label}</span>{hint && <kbd aria-hidden>{hint}</kbd>}</button>
     {items && <Menu items={items} title={`${label}: další možnosti`} className="arrow" disabled={disabled}><ChevronDown size={12} /></Menu>}
   </div>
 }
 
-export function Modal({ title, close, children, wide }: { title: string; close: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, close, children, wide, clear }: { title: string; close: () => void; children: ReactNode; wide?: boolean; clear?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => { (ref.current?.querySelector<HTMLElement>('[data-focus]') ?? ref.current?.querySelector<HTMLElement>('input,textarea'))?.focus() }, [])
-  return <div className="overlay" onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
+  return <div className={`overlay${clear ? ' clear' : ''}`} onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
     <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
       <header><h2>{title}</h2><button className="icon" onClick={close} aria-label="Zavřít"><X size={16} /></button></header>
       {children}

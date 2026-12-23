@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil, Palette, Trash2 } from 'lucide-react'
 import { webBackend } from './core/backend'
 import type { Account } from './core/types'
 import { Modal, prefs, useStore } from './ui'
@@ -96,13 +96,13 @@ function EditAccount({ account, done }: { account: Account; done: () => void }) 
     <footer><button type="button" className="btn" onClick={done}>Zrušit</button><button className="btn primary" disabled={busy}>{busy && password ? 'Ověřuji heslo…' : 'Uložit'}</button></footer></form>
 }
 
-export function SettingsDialog({ theme, setTheme }: { theme: string; setTheme: (t: string) => void }) {
+export function SettingsDialog() {
   const s = useStore(), trusted = prefs.get('trusted').split('\n').filter(Boolean)
   return <Modal title="Nastavení" close={() => s.set({ dialog: undefined })}>
-    <label>Vzhled<select value={theme} onChange={e => setTheme(e.target.value)}><option value="dark">Tmavý</option><option value="light">Světlý</option></select></label>
+    <button className="btn" onClick={() => s.set({ dialog: 'look' })}><Palette size={15} />Motiv a barvy…</button>
     <label className="inline"><input type="checkbox" checked={prefs.get('notify', 'on') === 'on'} onChange={e => prefs.set('notify', e.target.checked ? 'on' : 'off')} />Upozorňovat na novou poštu, události a úkoly</label>
     {trusted.length > 0 && <div><p className="dim">Obrázky z internetu se vždy zobrazí u:</p>{trusted.map(t => <div className="line" key={t}><span className="grow">{t}</span><button className="icon" aria-label={`Odebrat ${t}`} onClick={() => prefs.set('trusted', trusted.filter(x => x !== t).join('\n'))}><Trash2 size={15} /></button></div>)}</div>}
-    <details><summary>Klávesové zkratky</summary><p className="dim">⌘/Ctrl+N nová zpráva · R odpovědět · A všem · F přeposlat · E archivovat · M přesunout · Delete smazat · / hledat · šipky pohyb v seznamu · ⌘/Ctrl+Z zpět</p></details>
+    <details><summary>Klávesové zkratky</summary><p className="dim">⌘/Ctrl+N nová zpráva · R odpovědět · A všem · F přeposlat · E archivovat · M přesunout · Delete smazat · / hledat · šipky nebo J a K pohyb v seznamu · ⌘/Ctrl+K všechny příkazy · ⌘/Ctrl+Z zpět</p></details>
     {!s.live && <footer><button className="btn danger" onClick={() => s.set({ dialog: undefined, ask: { title: 'Obnovit ukázková data?', text: 'Všechny úpravy, koncepty, úkoly a události v této ukázce se smažou.', label: 'Obnovit', run: () => s.reset() } })}>Obnovit ukázková data…</button></footer>}
   </Modal>
 }

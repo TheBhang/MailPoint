@@ -24,7 +24,7 @@ export const recipientsOk = (m: Message) => { const all = [m.to, m.cc, m.bcc ?? 
 export interface UI {
   section: 'mail' | 'calendar' | 'tasks'
   view: View; selection: string[]; search: string; filter: Filter
-  composeId?: string; event?: CalendarEvent; dialog?: 'rules' | 'labels' | 'accounts' | 'settings'
+  composeId?: string; event?: CalendarEvent; dialog?: 'rules' | 'labels' | 'accounts' | 'settings' | 'look' | 'commands'
   toast?: string; undo?: Message[]; action?: { label: string; run: () => void }
   /** Potvrzení před krokem, který nejde vrátit. */
   ask?: { title: string; text: string; label: string; run: () => void }
