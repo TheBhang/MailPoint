@@ -8,7 +8,7 @@ export const OPTIONS = {
   // Čtení
   markRead: 0 as number, after: 'next' as 'next' | 'prev' | 'list', images: 'ask' as 'ask' | 'always', plain: false, chips: true, readSize: 14,
   // Psaní
-  font: 'system' as keyof typeof FONTS, fontSize: 14, undoSeconds: 5, warnSubject: true, warnFiles: true, quote: true, defaultAccount: '', bccSelf: false, spell: true,
+  font: 'system' as keyof typeof FONTS, fontSize: 14, ownWindow: true, controls: 'large' as 'normal' | 'large', aiModel: '', undoSeconds: 5, warnSubject: true, warnFiles: true, quote: true, defaultAccount: '', bccSelf: false, spell: true,
   // Oznámení
   badge: true, notifySubject: true, quiet: false, quietFrom: '22:00', quietTo: '07:00',
   // Kalendář

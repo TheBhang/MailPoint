@@ -16,6 +16,7 @@ export function App() {
   const [height, setHeight] = useState(() => Number(localStorage.getItem('mailpoint.listHeight')) || 300)
   const style = look(), stacked = style === 'tech'
   const search = useRef<HTMLInputElement>(null), minutes = s.opt('syncMinutes'), zoom = s.opt('zoom')
+  useSize()
   useEffect(() => { s.backend?.zoom?.(zoom) }, [zoom, s.backend])
   useEffect(() => { localStorage.setItem('mailpoint.list', String(width)); localStorage.setItem('mailpoint.listHeight', String(height)) }, [width, height])
   useEffect(() => { const tick = () => { store.wake(); store.checkReminders(); store.outbox() }; tick(); const t = setInterval(tick, 15_000); return () => clearInterval(t) }, [])
@@ -99,8 +100,27 @@ export function App() {
     {compose}
     {ui.event && <EventDialog key={ui.event.id} event={ui.event} />}
     {ui.dialog === 'commands' ? <Commands /> : ui.dialog && <SettingsWindow page={ui.dialog} />}{ui.moving && <MoveDialog ids={ui.moving} />}
+    <Overlays />
+  </div>
+}
+
+function Overlays() {
+  const s = useStore(), { ui } = s
+  return <>
     {ui.ask && <Modal title={ui.ask.title} close={() => s.set({ ask: undefined })}><p>{ui.ask.text}</p>
       <footer><button className="btn" data-focus onClick={() => s.set({ ask: undefined })}>Zrušit</button><button className="btn danger" onClick={() => { const run = ui.ask!.run; s.set({ ask: undefined }); run() }}>{ui.ask.label}</button></footer></Modal>}
     <div className="toastbox" aria-live="polite">{ui.toast && <div className="toast">{ui.toast}{ui.undo && <button onClick={() => s.undo()}>Zpět</button>}{ui.action && <button onClick={() => ui.action!.run()}>{ui.action.label}</button>}</div>}</div>
-  </div>
+  </>
+}
+const useSize = () => { const size = store.opt('controls'); useEffect(() => { document.documentElement.dataset.size = size }, [size]) }
+
+/** Samostatné okno psaní: jen jedna zpráva, žádná pošta. */
+export function DraftWindow() {
+  const s = useStore(), m = s.message(s.solo), zoom = s.opt('zoom'), title = m?.subject || 'Nová zpráva'
+  useSize()
+  useEffect(() => { s.backend?.zoom?.(zoom) }, [zoom, s.backend])
+  useEffect(() => { if (m) s.backend?.setTitle?.(title) }, [title, !!m])
+  // Koncept mohl zahodit někdo v hlavním okně.
+  useEffect(() => { if (s.live && s.ui.composeId && !m) s.backend?.closeDraft?.() }, [!!m, s.live, s.ui.composeId])
+  return <div className="solo"><Compose key={s.ui.composeId} /><Overlays /></div>
 }

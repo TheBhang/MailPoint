@@ -24,7 +24,7 @@ export const validRecipients = (s: string) => {
 export const recipientsOk = (m: Message) => { const all = [m.to, m.cc, m.bcc ?? ''].filter(x => x.trim()); return all.length > 0 && all.every(validRecipients) }
 
 /** Vše kromě seznamu příkazů jsou stránky nastavení. */
-export type Dialog = 'commands' | 'settings' | 'look' | 'accounts' | 'signatures' | 'templates' | 'read' | 'write' | 'notify' | 'calendar' | 'rules' | 'labels' | 'keys' | 'backup' | 'about'
+export type Dialog = 'commands' | 'settings' | 'look' | 'accounts' | 'signatures' | 'templates' | 'ai' | 'read' | 'write' | 'notify' | 'calendar' | 'rules' | 'labels' | 'keys' | 'backup' | 'about'
 export interface UI {
   section: 'mail' | 'calendar' | 'tasks'
   view: View; selection: string[]; search: string; filter: Filter
@@ -64,6 +64,11 @@ export class Store {
   swap: (html: string, sign: string, only?: string) => string = (h, sign, only) => only && h.includes(only) ? h.replace(only, sign) : h + sign
   announce?: (messages: Message[]) => void
   remind?: (title: string, text: string) => void
+  /** Id konceptu, když tahle instance běží v samostatném okně psaní. Neodesílá, jen předává hlavnímu oknu. */
+  solo?: string
+  /** Koncepty otevřené ve vlastních oknech; hlavní okno je zatím neodesílá. */
+  windows = new Set<string>()
+  private fileJob: Promise<unknown> = Promise.resolve()
   private hits?: { q: string; ids: Set<string> }
   private searchTimer?: ReturnType<typeof setTimeout>
   private index?: { messages: Message[]; counts: Map<string, number> }
@@ -178,6 +183,56 @@ export class Store {
     this.outbox()
     void this.sync()
   }
+  /** Okno psaní zná jen účty, koncepty a nastavení, celou poštu nenačítá. */
+  async connectDraft(backend: Backend, id: string) {
+    this.backend = backend; this.solo = id
+    const [accounts, { rev, state }] = await Promise.all([backend.call<Account[]>('accounts.list'), backend.call<{ rev: number; state: Doc | null }>('state.get')])
+    this.rev = rev; this.saved = state ?? {}; this.live = true
+    this.data = { accounts, messages: [], labels: [], rules: [], events: [], tasks: [], arrivals: 0, folders: [] }
+    this.adopt(this.saved)
+    await this.loadFiles(id)
+    this.set({ welcome: undefined, composeId: id })
+    this.contacts = await backend.call<Contact[]>('contacts.list').catch(() => []) ?? []
+  }
+  /** Nastavení patří do hlavního okna. */
+  openPage(page: Dialog) { if (this.solo) this.backend!.showMain!(page); else this.set({ dialog: page }) }
+  /** Uloží koncept i s přílohami a řekne, jestli se to povedlo. */
+  async flush(id: string) {
+    clearTimeout(this.stateTimer)
+    await this.fileJob
+    await this.syncState(true)
+    return JSON.stringify(this.saved.drafts?.find(m => m.id === id)) === JSON.stringify(this.message(id))
+  }
+  /** Otevře koncept v samostatném okně; kde to nejde, uvnitř aplikace. */
+  compose(id: string) {
+    const open = this.live && !this.solo && this.opt('ownWindow') ? this.backend?.openDraft : undefined
+    if (!open) return this.set({ composeId: id })
+    if (this.windows.has(id)) return void open(id).catch(e => this.toast(say(e)))
+    this.windows.add(id)
+    this.set({ composeId: undefined })
+    void this.flush(id).then(ok => { if (!ok) throw 0; return open(id) }).catch(() => { this.windows.delete(id); this.set({ composeId: id }) })
+  }
+  /** Okno psaní se zavřelo a jeho změny jsou uložené. */
+  async draftClosed(id: string) {
+    await this.syncState()
+    await this.loadFiles(id)
+    this.windows.delete(id)
+    if (this.message(id)?.sendAt) this.sendToast(id)
+    this.outbox()
+  }
+  /** Zavře okno psaní. Prázdný koncept zahodí. */
+  async leave() {
+    const id = this.solo!
+    this.closeCompose()
+    if (await this.flush(id)) this.backend!.closeDraft!()
+    else { this.set({ composeId: id }); this.toast('Koncept se nepodařilo uložit.') }
+  }
+  private async loadFiles(id: string) {
+    const saved = await this.vault?.all().catch(() => []) ?? [], mine = saved.find(x => x[0] === id)
+    if (mine) this.files.set(id, mine[1]); else this.files.delete(id)
+  }
+  /** Nic se neodesílá ani nepíše, takže se aplikace může ukončit. */
+  get idle() { return !this.windows.size && !this.ui.sending && !this.pending && !this.data.messages.some(m => m.folder === 'drafts' && m.sendAt && m.sendAt < Date.now() + 60_000) }
   private goDemo() {
     clearTimeout(this.stateTimer)
     this.live = false
@@ -632,7 +687,7 @@ export class Store {
     }
     this.closeCompose()
     this.change({ messages: [...this.data.messages, m] })
-    this.set({ composeId: m.id })
+    this.compose(m.id)
     if (this.live) this.backend!.call<Contact[]>('contacts.list').then(c => { this.contacts = c ?? [] }, () => {})
     else this.contacts = [...new Map(this.data.messages.filter(x => x.folder === 'inbox').map(x => [x.fromAddress, { address: x.fromAddress, name: x.fromName }])).values()]
   }
@@ -687,6 +742,7 @@ export class Store {
   discard(ids: string | string[]): void {
     const list = [ids].flat()
     if (!this.live) return this.trash(list)
+    if (this.solo) return this.set({ ask: { title: 'Zahodit koncept?', text: 'Rozepsaná zpráva se smaže.', label: 'Zahodit', run: () => { this.change({ messages: this.data.messages.filter(m => !list.includes(m.id)) }); void this.leave() } } })
     const before = this.data.messages.filter(m => list.includes(m.id))
     this.set({ composeId: list.includes(this.ui.composeId ?? '') ? undefined : this.ui.composeId, selection: [] })
     this.change({ messages: this.data.messages.filter(m => !list.includes(m.id)) })
@@ -713,25 +769,39 @@ export class Store {
       return true
     }
     const wait = this.hold ? this.opt('undoSeconds') : 0
-    if (!at && !wait) { if (!this.ui.sending) void this.deliver(m); return true }
+    if (!at && !wait && !this.solo) { if (!this.ui.sending) void this.deliver(m); return true }
     const sendAt = at ?? Date.now() + wait * 1000
+    if (this.solo) {
+      this.update([id], () => ({ sendAt, fileNames: this.files.get(id)?.map(f => f.name) }))
+      void this.flush(id).then(ok => {
+        if (ok) return this.backend!.closeDraft!()
+        this.update([id], () => ({ sendAt: undefined }))
+        this.toast('Zprávu se nepodařilo předat k odeslání. Zkus to znovu.')
+      })
+      return true
+    }
     this.update([id], () => ({ sendAt, fileNames: this.files.get(id)?.map(f => f.name) }))
     if (this.ui.composeId === id) this.set({ composeId: undefined })
     this.outbox()
-    this.toast(at ? `Odejde ${fmtDateTime(at)}. Počítač i MailPoint musí být zapnuté.` : 'Odesílám…', undefined, { label: at ? 'Zrušit' : 'Zpět', run: () => this.recall(id) })
+    this.sendToast(id)
     return true
+  }
+  private sendToast(id: string) {
+    const at = this.message(id)!.sendAt!, later = at > Date.now() + 31_000
+    this.toast(later ? `Odejde ${fmtDateTime(at)}. Počítač i MailPoint musí být zapnuté.` : 'Odesílám…', undefined, { label: later ? 'Zrušit' : 'Zpět', run: () => this.recall(id) })
   }
   /** Zastaví zprávu, která ještě neodešla, a otevře ji k úpravám. */
   recall(id: string) {
     if (!this.message(id)?.sendAt) return this.toast('Zpráva už odešla.')
     this.update([id], () => ({ sendAt: undefined }))
-    this.set({ composeId: id, section: 'mail', toast: undefined, action: undefined })
+    this.set({ section: 'mail', toast: undefined, action: undefined })
+    this.compose(id)
   }
   /** Odešle zprávy, jejichž čas nastal. Otevřený koncept počká na zavření. */
   outbox(now = Date.now()): void {
     clearTimeout(this.outTimer)
-    if (!this.live) return
-    const queue = this.data.messages.filter(m => m.folder === 'drafts' && m.sendAt && m.id !== this.ui.composeId).sort((a, b) => a.sendAt! - b.sendAt!), m = queue[0]
+    if (!this.live || this.solo) return
+    const queue = this.data.messages.filter(m => m.folder === 'drafts' && m.sendAt && m.id !== this.ui.composeId && !this.windows.has(m.id)).sort((a, b) => a.sendAt! - b.sendAt!), m = queue[0]
     if (!m || this.ui.sending) return
     if (m.sendAt! > now) { this.outTimer = setTimeout(() => this.outbox(), Math.min(m.sendAt! - now, 60_000)); return }
     // Čas se smaže před odesláním, aby zpráva ani po pádu aplikace neodešla dvakrát.
@@ -746,7 +816,7 @@ export class Store {
   }
   setFiles(id: string, files: OutFile[]) {
     if (files.length) this.files.set(id, files); else this.files.delete(id)
-    this.vault?.put(id, files).catch(() => this.toast('Přílohy se nepodařilo uložit, zůstanou jen do zavření aplikace.'))
+    this.fileJob = Promise.resolve(this.vault?.put(id, files)).catch(() => this.toast('Přílohy se nepodařilo uložit, zůstanou jen do zavření aplikace.'))
     this.set({})
   }
   private async restoreFiles() {

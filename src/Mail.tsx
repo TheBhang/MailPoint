@@ -219,7 +219,7 @@ export function MessageList() {
   }, [ids])
   const filters: [Filter, string][] = [['all', 'Vše'], ['unread', 'Nepřečtené'], ['flagged', 'S příznakem'], ['attachments', 'S přílohou']]
   const open = (m: Message, extend: boolean) => {
-    if (!extend && m.folder === 'drafts') { if (s.ui.composeId !== m.id) { s.closeCompose(); s.set({ composeId: m.id, selection: [m.id] }) } } else s.select(m.id, extend)
+    if (!extend && m.folder === 'drafts') { if (s.ui.composeId !== m.id) { s.closeCompose(); s.set({ selection: [m.id] }); s.compose(m.id) } } else s.select(m.id, extend)
   }
   const range = (m: Message) => {
     const a = list.findIndex(x => picked.has(x.id)), b = list.indexOf(m)

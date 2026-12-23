@@ -1,19 +1,30 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { App } from './App'
-import { appBackend, webBackend, webSession } from './core/backend'
+import { App, DraftWindow } from './App'
+import { appBackend, on, quit, webBackend, webSession } from './core/backend'
+import type { Dialog } from './core/store'
 import { store } from './ui'
 import './styles.css'
 
-const inApp = '__TAURI_INTERNALS__' in window
-if (inApp) {
+const inApp = '__TAURI_INTERNALS__' in window, draft = inApp ? new URLSearchParams(location.search).get('draft') : null
+if (draft) {
+  store.set({ welcome: 'wait' })
+  store.connectDraft(appBackend, draft).catch(e => store.toast(`Koncept nejde otevřít: ${String(e.message ?? e)}`))
+  on('state-changed', from => { if (from !== `draft-${draft}` && store.live) void store.syncState() })
+  on('close-draft', id => { if (id === draft) void (store.live ? store.leave() : appBackend.closeDraft!()) })
+} else if (inApp) {
   store.set({ welcome: 'wait' })
   void store.connect(appBackend)
   appBackend.onChange!(() => void store.sync(false))
   appBackend.onMailto!(url => store.mailto(url))
+  on('state-changed', from => { if (from !== 'main') void store.syncState() })
+  on('draft-closed', id => void store.draftClosed(id))
+  on('open-page', page => store.set({ dialog: page as Dialog }))
+  // Windows: okno se jen schová a aplikace skončí, až odejde rozepsaná pošta.
+  on('closing', () => { const t = setInterval(() => { if (store.idle) { clearInterval(t); quit() } }, 300) })
 } else void webSession().then(s => s && (s.signedIn ? store.connect(webBackend) : store.set({ login: true })))
 // Soubor puštěný mimo okno psaní nesmí nahradit aplikaci.
 for (const type of ['dragover', 'drop']) addEventListener(type, e => { if ((e as DragEvent).dataTransfer?.types.includes('Files')) e.preventDefault() })
 
-if (inApp && navigator.userAgent.includes('Mac OS X')) document.documentElement.classList.add('mac-app')
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+if (inApp && !draft && navigator.userAgent.includes('Mac OS X')) document.documentElement.classList.add('mac-app')
+createRoot(document.getElementById('root')!).render(<StrictMode>{draft ? <DraftWindow /> : <App />}</StrictMode>)

@@ -24,10 +24,11 @@ jobs:
         run: |
           $p = Start-Process target/debug/mailpoint.exe -PassThru -RedirectStandardOutput smoke.log
           foreach ($i in 1..40) { Start-Sleep 1; if ((Get-Content smoke.log -Raw) -match 'HOTOVO|CHYBA') { break } }
-          if (-not $p.HasExited) { Stop-Process $p }
-          Start-Sleep 1
+          $ended = $p.WaitForExit(15000)
+          if (-not $ended) { Stop-Process $p; Start-Sleep 1 }
           Get-Content smoke.log -Encoding utf8
           if ((Get-Content smoke.log -Raw) -notmatch 'HOTOVO') { throw 'Zkouška neprošla' }
+          if (-not $ended) { throw 'Aplikace po zavření okna neskončila' }
       - run: npm run tauri build -- --bundles nsis
       - name: Nainstalovat, spustit a vyfotit
         shell: pwsh

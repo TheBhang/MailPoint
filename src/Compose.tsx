@@ -3,6 +3,7 @@ import { Bold, CalendarClock, ChevronDown, Eraser, FileText, Signature, Image, I
 import { fmtDateTime, fold, recipientsOk, splitList, validRecipients } from './core/store'
 import { textToHtml } from './core/html'
 import type { Message } from './core/types'
+import { AiMenu, AiPanel, type EditorApi, type Job } from './Ai'
 import { FONTS } from './core/options'
 import { HtmlMail } from './Mail'
 import { cleanHtml, laterTimes, Menu, Modal, toInput, useStore } from './ui'
@@ -27,7 +28,7 @@ function AddressInput({ label, value, put, invalid, focus }: { label: string; va
 }
 
 /** Text spravuje prohlížeč; Reactu se jen hlásí změny. */
-export function Editor({ m, focus, put, max = 5, extra }: { m: Pick<Message, 'html' | 'body'>; focus: boolean; put: (p: { html: string; body: string }) => void; max?: number; extra?: (insert: (html: string) => void) => React.ReactNode }) {
+export function Editor({ m, focus, put, max = 5, api }: { api?: React.RefObject<EditorApi | null>; m: Pick<Message, 'html' | 'body'>; focus: boolean; put: (p: { html: string; body: string }) => void; max?: number }) {
   const s = useStore(), box = useRef<HTMLDivElement>(null), last = useRef<string>(undefined), [link, setLink] = useState<{ range: Range; url: string }>()
   useEffect(() => {
     if (m.html === last.current) return
@@ -36,6 +37,13 @@ export function Editor({ m, focus, put, max = 5, extra }: { m: Pick<Message, 'ht
     last.current = m.html
   }, [m.html])
   const save = () => { const b = box.current!; last.current = b.innerHTML; put({ html: b.innerHTML, body: b.innerText.replace(/\u00a0/g, ' ') }) }
+  // Tlačítka mimo text berou zaměření, proto se poslední výběr pamatuje.
+  useEffect(() => {
+    if (!api) return
+    api.current = { box: box.current!, save }
+    const f = () => { const x = getSelection(); if (x?.rangeCount && box.current?.contains(x.anchorNode) && api.current) api.current.range = x.getRangeAt(0).cloneRange() }
+    document.addEventListener('selectionchange', f); return () => { document.removeEventListener('selectionchange', f); api.current = null }
+  }, [])
   const run = (cmd: string, value?: string) => { box.current!.focus(); document.execCommand('styleWithCSS', false, 'true'); document.execCommand(cmd, false, value); save() }
   const images = async (files: File[]) => {
     for (const f of files) {
@@ -54,13 +62,12 @@ export function Editor({ m, focus, put, max = 5, extra }: { m: Pick<Message, 'ht
   const tool = (label: string, icon: React.ReactNode, f: () => void) => <button type="button" className="icon" title={label} aria-label={label} onMouseDown={e => e.preventDefault()} onClick={f}>{icon}</button>
   return <>
     <div className="format" role="toolbar" aria-label="Formátování">
-      {tool('Tučně', <Bold size={15} />, () => run('bold'))}{tool('Kurzíva', <Italic size={15} />, () => run('italic'))}{tool('Podtržení', <Underline size={15} />, () => run('underline'))}{tool('Přeškrtnutí', <Strikethrough size={15} />, () => run('strikeThrough'))}
-      {tool('Odrážky', <List size={15} />, () => run('insertUnorderedList'))}{tool('Číslování', <ListOrdered size={15} />, () => run('insertOrderedList'))}
-      {tool('Odkaz', <Link size={15} />, () => { const x = getSelection(); if (x?.rangeCount && box.current!.contains(x.anchorNode)) setLink({ range: x.getRangeAt(0).cloneRange(), url: 'https://' }) })}
-      {tool('Obrázek do textu', <Image size={15} />, () => picker.current?.click())}
+      {tool('Tučně', <Bold size={18} />, () => run('bold'))}{tool('Kurzíva', <Italic size={18} />, () => run('italic'))}{tool('Podtržení', <Underline size={18} />, () => run('underline'))}{tool('Přeškrtnutí', <Strikethrough size={18} />, () => run('strikeThrough'))}
+      {tool('Odrážky', <List size={18} />, () => run('insertUnorderedList'))}{tool('Číslování', <ListOrdered size={18} />, () => run('insertOrderedList'))}
+      {tool('Odkaz', <Link size={18} />, () => { const x = getSelection(); if (x?.rangeCount && box.current!.contains(x.anchorNode)) setLink({ range: x.getRangeAt(0).cloneRange(), url: 'https://' }) })}
+      {tool('Obrázek do textu', <Image size={18} />, () => picker.current?.click())}
       <Menu title="Barva textu" className="icon" items={[['Červená', '#c4302b'], ['Modrá', '#2563c9'], ['Zelená', '#23813f'], ['Oranžová', '#b8641b']].map(([label, c]) => ({ label, icon: <span className="dot" style={{ background: c }} />, run: () => run('foreColor', c) }))}><span className="ink">A</span></Menu>
-      {extra?.(html => run('insertHTML', html))}
-      {tool('Odstranit formátování', <Eraser size={15} />, () => run('removeFormat'))}
+      {tool('Odstranit formátování', <Eraser size={18} />, () => run('removeFormat'))}
       <input ref={picker} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={e => { void images([...e.target.files ?? []]); e.target.value = '' }} />
     </div>
     {link && <form className="linkbar" onSubmit={e => {
@@ -89,16 +96,30 @@ export function Compose() {
   }
   const put = (p: Partial<Message>) => s.update([m.id], () => p)
   const wrong = (v = '') => tried && !!v.trim() && !validRecipients(v), nobody = tried && !m.to.trim() && !m.cc.trim() && !m.bcc?.trim()
+  const api = useRef<EditorApi | null>(null), [job, setJob] = useState<Job>()
+  const insert = (html: string) => {
+    const e = api.current!, x = getSelection()!
+    e.box.focus(); if (e.range && e.box.contains(e.range.commonAncestorContainer)) { x.removeAllRanges(); x.addRange(e.range) } else x.collapse(e.box, 0)
+    document.execCommand('insertHTML', false, html); e.save()
+  }
   const [later, setLater] = useState<string>()
   const send = (at?: number) => { setTried(true); if (recipientsOk(m)) { s.send(m.id, false, at); setTried(false) } }
   return <div className={`compose${min ? ' min' : ''}${wide ? ' big' : ''}${drag ? ' dropping' : ''}`} role="dialog" aria-label="Nová zpráva"
     onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrag(true) } }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false) }}
     onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); setDrag(false); void attach([...e.dataTransfer.files]) } }}
-    onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') s.closeCompose(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send() } }}>
-    <header onDoubleClick={() => setWide(!wide)}><strong>{m.subject || 'Nová zpráva'}</strong>
+    onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape' && !s.solo) s.closeCompose(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send() } }}>
+    {!s.solo && <header onDoubleClick={() => setWide(!wide)}><strong>{m.subject || 'Nová zpráva'}</strong>
       <button className="icon" aria-label={min ? 'Rozbalit' : 'Sbalit'} title={min ? 'Rozbalit' : 'Sbalit'} onClick={() => setMin(!min)}><Minus size={16} /></button>
-      <button className="icon" aria-label="Uložit koncept a zavřít" title="Uložit koncept a zavřít" onClick={() => s.closeCompose()}><X size={16} /></button></header>
+      <button className="icon" aria-label="Uložit koncept a zavřít" title="Uložit koncept a zavřít" onClick={() => s.closeCompose()}><X size={16} /></button></header>}
     <div className="inner" hidden={min}>
+      <div className="tools"><div className="split primary"><button disabled={s.ui.sending} title="⌘/Ctrl + Enter" onClick={() => send()}><Send size={18} /><span>{s.ui.sending ? 'Odesílám…' : 'Odeslat'}</span></button>
+        {s.live && <Menu title="Odeslat později" className="arrow" items={[...laterTimes().map(([label, t]) => ({ label: `Odeslat: ${label.toLowerCase()}`, run: () => send(t) })), { label: 'Vlastní čas…', run: () => setLater(toInput(Date.now() + 86_400_000)) }]}><ChevronDown size={15} /></Menu>}</div>
+        <button className="big" title="Přidat přílohu" onClick={() => picker.current?.click()}><Paperclip size={18} /><span>Příloha</span></button><input ref={picker} data-files type="file" multiple hidden onChange={e => { void attach([...e.target.files ?? []]); e.target.value = '' }} />
+        <AiMenu api={api} m={m} start={j => { setJob(undefined); setTimeout(() => setJob(j)) }} />
+        <Menu title="Podpis" className="big" items={[...(s.data.signatures ?? []).map(x => ({ label: x.name, run: () => s.putSignature(m.id, x) })), { label: 'Bez podpisu', run: () => s.putSignature(m.id) }, { label: 'Upravit podpisy…', run: () => s.openPage('signatures') }]}><Signature size={18} /><span>Podpis</span></Menu>
+        <Menu title="Vložit šablonu" className="big" items={[...s.templates.map(t => ({ label: t.title, run: () => insert(textToHtml(s.fill(t, m))) })), { label: 'Upravit šablony…', run: () => s.openPage('templates') }]}><FileText size={18} /><span>Šablona</span></Menu>
+        <button className="big last" aria-label="Zahodit koncept" title="Zahodit koncept" onClick={() => { if (!s.solo) s.set({ composeId: undefined }); s.discard(m.id) }}><Trash2 size={18} /></button></div>
+      {job && <AiPanel job={job} api={api} close={() => setJob(undefined)} />}
       <label>Od<select value={m.accountId} onChange={e => s.setSender(m.id, e.target.value)}>{s.data.accounts.map(a => <option key={a.id} value={a.id}>{a.address}</option>)}</select>
         {!copy && <button type="button" className="more" onClick={() => setCopy(true)}>Kopie</button>}</label>
       {m.sendAt && <p className="later"><CalendarClock size={14} />Odejde {fmtDateTime(m.sendAt)}, až tohle okno zavřeš.<button type="button" className="btn small" onClick={() => put({ sendAt: undefined })}>Zrušit odeslání</button></p>}
@@ -111,17 +132,11 @@ export function Compose() {
         {m.forwardOf && m.attachments.map((a, i) => <span className="chip" key={`o${i}`}>{a.name}</span>)}
         {files.map((f, i) => <span className="chip" key={i}>{f.name}<button aria-label={`Odebrat ${f.name}`} onClick={() => { s.setFiles(m.id, files.filter((_, n) => n !== i)) }}><X size={12} /></button></span>)}
       </div>}
-      <div className="writing"><Editor m={m} focus={start} put={put} extra={insert => <>
-        <Menu title="Podpis" className="icon" items={[...(s.data.signatures ?? []).map(x => ({ label: x.name, run: () => s.putSignature(m.id, x) })), { label: 'Bez podpisu', run: () => s.putSignature(m.id) }, { label: 'Upravit podpisy…', run: () => s.set({ dialog: 'signatures' }) }]}><Signature size={15} /></Menu>
-        <Menu title="Vložit šablonu" className="icon" items={[...s.templates.map(t => ({ label: t.title, run: () => insert(textToHtml(s.fill(t, m))) })), { label: 'Upravit šablony…', run: () => s.set({ dialog: 'templates' }) }]}><FileText size={15} /></Menu></>} />
+      <div className="writing"><Editor m={m} focus={start} put={put} api={api} />
         {m.quoteText && <div className="quote"><button type="button" className="btn small" aria-expanded={quote !== undefined} onClick={() => quote === undefined ? void s.quote(m).then(setQuote) : setQuote(undefined)}>{quote === undefined ? 'Zobrazit citovanou zprávu' : 'Skrýt citaci'}</button>
           <button type="button" className="btn small" onClick={() => { put({ quoteText: undefined }); setQuote(undefined) }}>Odebrat citaci</button>
           {quote !== undefined && <HtmlMail html={quote} images={false} />}</div>}</div>
-      <footer><div className="split primary"><button disabled={s.ui.sending} title="⌘/Ctrl + Enter" onClick={() => send()}><Send size={14} />{s.ui.sending ? 'Odesílám…' : 'Odeslat'}</button>
-        {s.live && <Menu title="Odeslat později" className="arrow" items={[...laterTimes().map(([label, t]) => ({ label: `Odeslat: ${label.toLowerCase()}`, run: () => send(t) })), { label: 'Vlastní čas…', run: () => setLater(toInput(Date.now() + 86_400_000)) }]}><ChevronDown size={12} /></Menu>}</div>
-        <button className="btn" onClick={() => picker.current?.click()}><Paperclip size={14} />Příloha</button><input ref={picker} type="file" multiple hidden onChange={e => { void attach([...e.target.files ?? []]); e.target.value = '' }} />
-        <span className="dim">{!s.live ? 'Ukázka, nic neodejde.' : 'Koncept se ukládá sám.'}</span>
-        <button className="icon" aria-label="Zahodit koncept" title="Zahodit koncept" onClick={() => { s.set({ composeId: undefined }); s.discard(m.id) }}><Trash2 size={16} /></button></footer>
+      <footer><span className="dim">{!s.live ? 'Ukázka, nic neodejde.' : 'Koncept se ukládá sám.'}</span></footer>
       {later !== undefined && <Modal title="Odeslat později" close={() => setLater(undefined)}><label>Datum a čas<input type="datetime-local" value={later} onChange={e => setLater(e.target.value)} /></label>
         <p className="dim">V tu chvíli musí být počítač zapnutý a MailPoint spuštěný. Jinak zpráva odejde hned po dalším spuštění.</p>
         <footer><button className="btn primary" disabled={!(new Date(later).getTime() > Date.now())} onClick={() => { const t = new Date(later).getTime(); setLater(undefined); send(t) }}>Naplánovat</button></footer></Modal>}

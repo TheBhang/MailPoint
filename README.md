@@ -28,8 +28,14 @@ Více → Motiv a barvy. Každý motiv má jiné rozložení i ovládání a pam
 
 ⌘, nebo Více → Nastavení. Podpisů může být víc a každý účet si zvlášť vybírá podpis pro nové zprávy a pro odpovědi.
 
+- Nová zpráva se otevírá v samostatném okně. V Nastavení → Psaní a odesílání to jde vypnout, v Obecném se mění velikost tlačítek.
 - Odeslání jde vzít zpět (výchozí je 5 sekund) nebo naplánovat šipkou u tlačítka Odeslat. V naplánovaný čas musí MailPoint běžet, jinak zpráva odejde po dalším spuštění.
 - Záloha nastavení neobsahuje zprávy ani hesla.
+
+## AI pomocník
+
+Tlačítko AI při psaní opraví pravopis, přeformuluje, prodlouží, zkrátí nebo přeloží označený text (bez označení celou zprávu) a umí napsat zprávu podle zadání. Výsledek se vloží až po potvrzení.
+Model běží v počítači přes [Ollamu](https://ollama.com/download), text nikam neodchází a nic to nestojí. Nastavení → AI pomocník stáhne model: Gemma 4 (6,1 GB, 16 GB paměti) nebo menší Gemma 3 (3,3 GB, 8 GB paměti).
 
 ## Přechod z eM Clientu
 
@@ -52,5 +58,5 @@ Aplikace není podepsaná vývojářským certifikátem. Na jiném počítači p
 
 ## Co neumí
 
-Synchronizaci kalendáře a kontaktů se serverem, šifrování S/MIME a PGP, Exchange (EWS) a POP3. Výtah zprávy a návrhy odpovědí fungují podle pravidel, ne přes AI.
+Synchronizaci kalendáře a kontaktů se serverem, šifrování S/MIME a PGP, Exchange (EWS) a POP3. Výtah zprávy funguje podle pravidel, ne přes AI.
 Z každé složky se napoprvé stáhne 300 nejnovějších zpráv, starší jde donačíst nebo najít na serveru.

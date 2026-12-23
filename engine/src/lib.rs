@@ -1,4 +1,5 @@
 //! Poštovní motor MailPointu. Rozhraní je jediná metoda `call`.
+mod ai;
 mod imap;
 mod oauth;
 pub mod vault;
@@ -67,6 +68,7 @@ struct Scan { key: String, name: String, fresh: Vec<u32>, last: u32 }
 type Slot = Arc<tokio::sync::Mutex<Option<(Imap, Instant)>>>;
 
 pub struct Engine {
+    ai: ai::Ai,
     db: Mutex<Connection>,
     vault: Arc<dyn Vault>,
     /// Zámek účtu drží i otevřené spojení, aby se kvůli každé změně znovu nepřihlašoval.
@@ -104,7 +106,7 @@ impl Engine {
             CREATE TABLE IF NOT EXISTS contacts(address TEXT PRIMARY KEY, name TEXT, n INTEGER);
             CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL, json TEXT NOT NULL);")?;
         let oauth_base = std::env::var("MP_TEST_OAUTH").ok().filter(|_| allow_insecure_local).unwrap_or(MICROSOFT.into());
-        Ok(Engine { db: Mutex::new(db), vault, slots: Default::default(), tokens: Default::default(), allow_insecure_local, oauth_base })
+        Ok(Engine { ai: ai::Ai::new(std::env::var("MP_TEST_AI").ok().filter(|_| allow_insecure_local)), db: Mutex::new(db), vault, slots: Default::default(), tokens: Default::default(), allow_insecure_local, oauth_base })
     }
 
     pub async fn call(&self, method: &str, p: Value) -> Result<Value> {
@@ -149,6 +151,10 @@ impl Engine {
             }
             "state.get" => self.state_get(),
             "state.put" => self.state_put(p["rev"].as_i64().context("Chybí verze")?, &p["state"]),
+            "ai.status" => self.ai.status().await,
+            "ai.pull" => self.ai.download(&text("model")?).await,
+            "ai.run" => self.ai.run(&text("model")?, &text("system")?, &text("text")?).await,
+            "ai.stop" => { self.ai.stop(&text("what")?); Ok(Value::Null) }
             _ => bail!("Neznámá operace"),
         }
     }

@@ -3,7 +3,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use mailpoint_engine::{vault::Keychain, Engine};
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}};
-use tauri::{webview::NewWindowResponse, AppHandle, Emitter, Manager, State, WebviewWindow, WebviewWindowBuilder};
+use tauri::{webview::NewWindowResponse, AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -31,9 +31,11 @@ fn watch_accounts(app: &AppHandle) {
 }
 
 #[tauri::command]
-async fn call(app: AppHandle, core: State<'_, Core>, method: String, params: Value) -> Res<Value> {
+async fn call(app: AppHandle, window: WebviewWindow, core: State<'_, Core>, method: String, params: Value) -> Res<Value> {
     let v = core.engine.call(&method, params).await.map_err(err)?;
     if matches!(method.as_str(), "accounts.add" | "accounts.remove" | "oauth.finish") { watch_accounts(&app); }
+    // Ostatní okna si převezmou společný stav.
+    if method == "state.put" && v["conflict"] != true { app.emit("state-changed", window.label()).ok(); }
     Ok(v)
 }
 
@@ -86,6 +88,64 @@ fn badge(window: WebviewWindow, count: i64) { window.set_badge_count((count > 0)
 #[tauri::command]
 fn print_page(window: WebviewWindow) -> Res<()> { window.print().map_err(err) }
 
+/// Odkazy ze zpráv se otevírají v prohlížeči nebo v okně psaní, nikdy v okně s poštou.
+fn outside(app: &AppHandle) -> impl Fn(Url, tauri::webview::NewWindowFeatures) -> NewWindowResponse<Wry> + Send + Sync + 'static {
+    let app = app.clone();
+    move |url, _| {
+        match url.scheme() {
+            "http" | "https" => { app.opener().open_url(url.as_str(), None::<&str>).ok(); }
+            "mailto" => open_mailto(&app, url.to_string()),
+            _ => {}
+        }
+        NewWindowResponse::Deny
+    }
+}
+fn drafts(app: &AppHandle) -> Vec<WebviewWindow> { app.webview_windows().into_iter().filter(|(l, _)| l.starts_with("draft-")).map(|(_, w)| w).collect() }
+
+/// Každá rozepsaná zpráva má vlastní okno.
+#[tauri::command]
+async fn open_draft(app: AppHandle, id: String) -> Res<()> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { return Err("Neplatný koncept".into()) }
+    let label = format!("draft-{id}");
+    if let Some(w) = app.get_webview_window(&label) { w.unminimize().ok(); return w.set_focus().map_err(err) }
+    let mut b = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(format!("index.html?draft={id}").into()))
+        .title("Nová zpráva").inner_size(880.0, 700.0).min_inner_size(560.0, 420.0).disable_drag_drop_handler().accept_first_mouse(true).on_new_window(outside(&app));
+    // Další okna se otevírají kousek vedle, aby se nepřekrývala.
+    if let Some(main) = app.get_webview_window("main").filter(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)) {
+        if let (Ok(p), Ok(k)) = (main.outer_position(), main.scale_factor()) { let (p, n) = (p.to_logical::<f64>(k), (drafts(&app).len() % 8) as f64 * 30.0); b = b.position(p.x + 220.0 + n, p.y + 50.0 + n); }
+    }
+    let w = b.build().map_err(err)?;
+    #[cfg(debug_assertions)]
+    test_script(&w);
+    w.clone().on_window_event(move |e| match e {
+        // Rozhraní nejdřív uloží koncept; kdyby neodpovědělo, okno se po chvíli zavře samo.
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            w.emit("close-draft", &id).ok();
+            let w = w.clone();
+            std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(5)); w.destroy().ok(); });
+        }
+        WindowEvent::Destroyed => { app.emit("draft-closed", &id).ok(); }
+        _ => {}
+    });
+    Ok(())
+}
+#[tauri::command]
+fn close_draft(window: WebviewWindow) -> Res<()> { if window.label().starts_with("draft-") { window.destroy().map_err(err)? } Ok(()) }
+#[tauri::command]
+fn set_title(window: WebviewWindow, title: String) -> Res<()> { window.set_title(&title).map_err(err) }
+#[tauri::command]
+fn show_main(app: AppHandle, page: Option<String>) { show(&app); if let Some(p) = page { app.emit("open-page", p).ok(); } }
+/// Konec aplikace po zavření hlavního okna; když ho uživatel mezitím znovu otevřel, nic se nestane.
+#[tauri::command]
+fn quit_hidden(app: AppHandle) { if cfg!(not(target_os = "macos")) && !app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false)) { app.exit(0) } }
+#[cfg(debug_assertions)]
+fn test_script(w: &WebviewWindow) {
+    let Some(js) = std::env::var("MP_TEST_JS").ok().and_then(|f| std::fs::read_to_string(f).ok()) else { return };
+    let w = w.clone();
+    std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); w.eval(js).ok(); });
+}
+
 #[tauri::command]
 fn pending_mailto(core: State<'_, Core>) -> Vec<String> { core.mailto.lock().unwrap().take().unwrap_or_default() }
 
@@ -119,35 +179,36 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _| { show(app); for a in args.into_iter().skip(1) { open_mailto(app, a) } }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![call, save_attachment, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, #[cfg(debug_assertions)] test_report])
+        .invoke_handler(tauri::generate_handler![call, save_attachment, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, open_draft, close_draft, set_title, show_main, quit_hidden, #[cfg(debug_assertions)] test_report])
         .setup(|app| {
             let engine = Arc::new(open_engine(app.path().app_data_dir()?)?);
             let first = std::env::args().skip(1).filter(|a| a.to_ascii_lowercase().starts_with("mailto:")).collect();
+            // WebKit na Macu jinak pravopis podtrhává až po zapnutí v nabídce.
+            #[cfg(target_os = "macos")]
+            {
+                let (d, key) = (objc2_foundation::NSUserDefaults::standardUserDefaults(), objc2_foundation::NSString::from_str("WebContinuousSpellCheckingEnabled"));
+                if d.objectForKey(&key).is_none() { d.setBool_forKey(true, &key); }
+            }
             app.manage(Core { engine, watchers: Default::default(), mailto: Mutex::new(Some(first)) });
-            // Odkazy ze zpráv se otevírají v prohlížeči nebo v okně psaní, nikdy v okně s poštou.
-            let handle = app.handle().clone();
             let config = app.config().app.windows[0].clone();
             let window = WebviewWindowBuilder::from_config(app.handle(), &config)?
-                .on_new_window(move |url, _| {
-                    match url.scheme() {
-                        "http" | "https" => { handle.opener().open_url(url.as_str(), None::<&str>).ok(); }
-                        "mailto" => open_mailto(&handle, url.to_string()),
-                        _ => {}
-                    }
-                    NewWindowResponse::Deny
-                })
+                .on_new_window(outside(app.handle()))
                 .build()?;
             // Na Macu zavření okna aplikaci neukončí, takže dál hlídá poštu.
             #[cfg(target_os = "macos")]
             window.on_window_event({ let w = window.clone(); move |e| if let tauri::WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); w.hide().ok(); } });
+            // Jinde aplikace skončí, ale až se uloží rozepsané zprávy a odejde pošta čekající na odeslání.
             #[cfg(not(target_os = "macos"))]
-            drop(window);
+            window.on_window_event({ let (w, app) = (window.clone(), app.handle().clone()); move |e| if let WindowEvent::CloseRequested { api, .. } = e {
+                api.prevent_close(); w.hide().ok();
+                for d in drafts(&app) { d.close().ok(); }
+                app.emit("closing", "").ok();
+                let app = app.clone();
+                std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(90)); quit_hidden(app) });
+            } });
             watch_accounts(app.handle());
             #[cfg(debug_assertions)]
-            if let Some(js) = std::env::var("MP_TEST_JS").ok().and_then(|f| std::fs::read_to_string(f).ok()) {
-                let w = app.get_webview_window("main").unwrap();
-                std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); w.eval(js).ok(); });
-            }
+            test_script(&app.get_webview_window("main").unwrap());
             Ok(())
         })
         .build(tauri::generate_context!())

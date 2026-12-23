@@ -17,6 +17,12 @@ export interface Backend {
   badge?(count: number): void
   reveal?(path: string): void
   print(): void
+  /** Samostatná okna psaní. */
+  openDraft?(id: string): Promise<void>
+  closeDraft?(): void
+  setTitle?(title: string): void
+  /** Ukáže hlavní okno, případně s otevřenou stránkou nastavení. */
+  showMain?(page?: string): void
 }
 export class SignedOut extends Error {}
 
@@ -32,7 +38,14 @@ export const appBackend: Backend = {
   badge: count => void invoke('badge', { count }).catch(() => {}),
   reveal: path => void invoke('reveal', { path }).catch(() => {}),
   print: () => void invoke('print_page').catch(() => {}),
+  openDraft: id => invoke('open_draft', { id }),
+  closeDraft: () => void invoke('close_draft'),
+  setTitle: title => void invoke('set_title', { title }).catch(() => {}),
+  showMain: page => void invoke('show_main', { page: page ?? null }).catch(() => {}),
 }
+/** Zprávy mezi okny aplikace. Dostanou je všechna okna, adresát si je pozná podle obsahu. */
+export const on = (name: 'state-changed' | 'close-draft' | 'draft-closed' | 'open-page' | 'closing', f: (x: string) => void) => void listen<string>(name, e => f(e.payload))
+export const quit = () => void invoke('quit_hidden')
 
 async function post(path: string, body: object) {
   const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mailpoint': '1' }, body: JSON.stringify(body) })

@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Settings as Gear, Signature as Sign, Tag, Trash2, Upload, X } from 'lucide-react'
+import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Settings as Gear, Sparkles, Signature as Sign, Tag, Trash2, Upload, X } from 'lucide-react'
 import { Accounts } from './Accounts'
 import { Editor } from './Compose'
+import { MODELS, pickModel, type AiStatus } from './core/ai'
 import { FONTS, OPTIONS, type Options } from './core/options'
 import type { Dialog } from './core/store'
 import { uid } from './core/types'
@@ -14,7 +15,7 @@ declare const __VERSION__: string
 type Page = Exclude<Dialog, 'commands'>
 export const PAGES: [Page, string, typeof Gear, string?][] = [
   ['settings', 'Obecné', Gear], ['look', 'Motiv a barvy', Palette], ['accounts', 'Účty', CircleUser],
-  ['read', 'Seznam a čtení', BookOpen, 'Pošta'], ['write', 'Psaní a odesílání', PenLine], ['signatures', 'Podpisy', Sign], ['templates', 'Šablony', FileText], ['rules', 'Pravidla', ListChecks], ['labels', 'Štítky', Tag],
+  ['read', 'Seznam a čtení', BookOpen, 'Pošta'], ['write', 'Psaní a odesílání', PenLine], ['signatures', 'Podpisy', Sign], ['templates', 'Šablony', FileText], ['ai', 'AI pomocník', Sparkles], ['rules', 'Pravidla', ListChecks], ['labels', 'Štítky', Tag],
   ['notify', 'Oznámení', Bell, 'Ostatní'], ['calendar', 'Kalendář', CalendarDays], ['keys', 'Klávesové zkratky', Keyboard], ['backup', 'Záloha nastavení', Archive], ['about', 'O aplikaci', Info],
 ]
 
@@ -33,6 +34,7 @@ function General() {
     <Choice k="start" name="Po spuštění otevřít" list={[['all', 'Vše doručené'], ['unread', 'Nepřečtené'], ['calendar', 'Kalendář'], ['tasks', 'Úkoly']]} />
     <Choice k="syncMinutes" name="Kontrolovat poštu" note="Doručená pošta obvykle dorazí hned i mezi kontrolami." list={[[1, 'Každou minutu'], [2, 'Každé 2 minuty'], [5, 'Každých 5 minut'], [15, 'Každých 15 minut'], [30, 'Každých 30 minut']]} />
     <Toggle k="askTrash" name="Ptát se před přesunem do koše" note="Trvalé smazání se potvrzuje vždy." />
+    <Choice k="controls" name="Velikost tlačítek" list={[['normal', 'Běžná'], ['large', 'Velká']]} />
     <Choice k="zoom" name="Velikost celé aplikace" note="Také ⌘/Ctrl a plus, minus nebo nula." list={[[80, '80 %'], [90, '90 %'], [100, '100 %'], [110, '110 %'], [120, '120 %'], [130, '130 %'], [140, '140 %'], [150, '150 %']]} />
     {!s.live && <footer><button className="btn danger" onClick={() => s.set({ dialog: undefined, ask: { title: 'Obnovit ukázková data?', text: 'Všechny úpravy, koncepty, úkoly a události v této ukázce se smažou.', label: 'Obnovit', run: () => s.reset() } })}>Obnovit ukázková data…</button></footer>}
   </>
@@ -64,6 +66,7 @@ function Writing() {
     <Toggle k="warnFiles" name="Upozornit na zapomenutou přílohu" note="Když o příloze píšeš, ale žádná není přidaná." />
     <Toggle k="bccSelf" name="Posílat si skrytou kopii" />
     <h3>Psaní</h3>
+    <Toggle k="ownWindow" name="Psát v samostatném okně" note="Okno jde posunout kamkoli a může jich být otevřených víc." />
     <Choice k="defaultAccount" name="Nové zprávy posílat z" note="V otevřené složce účtu se použije ten účet." list={[['', 'První účet'], ...s.data.accounts.map(a => [a.id, a.address] as [string, string])]} />
     <Choice k="font" name="Písmo" list={(Object.keys(FONTS) as (keyof typeof FONTS)[]).map(f => [f, FONTS[f].name])} />
     <Choice k="fontSize" name="Velikost písma" list={[12, 13, 14, 15, 16, 18].map(n => [n, `${n}`])} />
@@ -101,6 +104,28 @@ function Templates() {
     {list.map(t => <fieldset key={t.id}><div className="line"><input aria-label="Název šablony" value={t.title} onChange={e => put(t.id, { title: e.target.value })} /><button className="icon" aria-label={`Smazat šablonu ${t.title}`} title="Smazat šablonu" onClick={() => s.change({ templates: list.filter(x => x.id !== t.id) })}><Trash2 size={16} /></button></div>
       <textarea aria-label={`Text šablony ${t.title}`} rows={Math.min(8, Math.max(3, t.text.split('\n').length))} value={t.text} onChange={e => put(t.id, { text: e.target.value })} /></fieldset>)}
     <footer>{s.data.templates && <button className="btn" onClick={() => s.set({ ask: { title: 'Vrátit původní šablony?', text: 'Vlastní šablony se smažou.', label: 'Vrátit', run: () => s.change({ templates: undefined }) } })}>Vrátit původní</button>}<button className="btn primary" onClick={() => s.change({ templates: [...list, { id: uid(), title: 'Nová šablona', text: 'Dobrý den,\n\n\n\n{podpis}' }] })}><Plus size={14} />Přidat šablonu</button></footer>
+  </>
+}
+const gb = (n: number) => `${(n / 1e9).toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} GB`
+function AiPage() {
+  const s = useStore(), [st, setSt] = useState<AiStatus>(), [error, setError] = useState(''), [test, setTest] = useState('')
+  const load = () => s.backend?.call<AiStatus>('ai.status').then(setSt, e => setError(String(e.message ?? e)))
+  useEffect(() => { void load(); const t = setInterval(load, 1500); return () => clearInterval(t) }, [])
+  if (!s.backend) return <p>AI funguje v aplikaci MailPoint. Tady běží jen ukázka.</p>
+  const pull = (model: string) => { setError(''); s.backend!.call('ai.pull', { model }).then(() => { s.setOpt('aiModel', model); void load() }, e => { setError(String(e.message ?? e)); void load() }) }
+  const model = st && pickModel(st, s.opt('aiModel')), missing = MODELS.filter(m => !st?.models.some(x => x.name === m.id))
+  const trial = () => { setTest('Zkouším…'); const t = Date.now(); s.backend!.call<{ text: string }>('ai.run', { model, system: 'Oprav pravopis. Vrať jen opravenou větu.', text: 'Včera jsme se sešly s klukama a domluvily termín.' }).then(r => setTest(`${r.text} (${((Date.now() - t) / 1000).toFixed(1).replace('.', ',')} s)`), e => setTest(String(e.message ?? e))) }
+  return <>
+    <p>AI při psaní opraví pravopis, přeformuluje, prodlouží, zkrátí nebo přeloží text a napíše zprávu podle zadání. Běží zdarma přímo v tomto počítači a text se nikam neposílá.</p>
+    <h3>1. Program Ollama</h3>
+    <div className="line"><span className="grow">{!st ? 'Zjišťuji…' : st.running ? 'Běží.' : 'Neběží, nebo není nainstalovaný. Je zdarma. Po instalaci ho spusť a tahle stránka ho sama najde.'}</span>{st && !st.running && <a className="btn primary" href="https://ollama.com/download" target="_blank" rel="noreferrer">Stáhnout Ollamu</a>}</div>
+    <h3>2. Jazykový model</h3>
+    {st?.pull ? <><div className="line"><span className="grow">Stahuji {MODELS.find(m => m.id === st.pull!.model)?.name ?? st.pull.model}{st.pull.total > 0 && `: ${gb(st.pull.done)} z ${gb(st.pull.total)}`}</span><button className="btn" onClick={() => void s.backend!.call('ai.stop', { what: 'pull' })}>Zastavit</button></div><progress max={st.pull.total || undefined} value={st.pull.total ? st.pull.done : undefined} /></>
+      : <>{!!st?.models.length && <Row name="Používat"><select value={model} onChange={e => s.setOpt('aiModel', e.target.value)}>{st.models.map(m => <option key={m.name} value={m.name}>{MODELS.find(x => x.id === m.name)?.name ?? m.name} ({gb(m.size)})</option>)}</select></Row>}
+        {missing.map(m => <div className="set" key={m.id}><span>{m.name}<small>{m.note}</small></span><button className="btn" disabled={!st?.running} onClick={() => pull(m.id)}><Download size={14} />Stáhnout {m.size}</button></div>)}</>}
+    {error && <p className="error">{error}</p>}
+    {model && !st?.pull && <footer><span className="grow dim" role="status">{test}</span><button className="btn" onClick={trial}>Vyzkoušet</button></footer>}
+    <p className="dim">AI se může splést. Výsledek vždy nejdřív uvidíš a do zprávy se vloží, až ho potvrdíš. Podtrhávání překlepů funguje i bez AI.</p>
   </>
 }
 function Notices() {
@@ -156,7 +181,7 @@ function About() {
     {s.live && <p>Účty: {s.data.accounts.length}, stažené zprávy: {s.data.messages.filter(m => m.folder !== 'drafts').length.toLocaleString('cs-CZ')}</p>}
     <p className="dim">Pošta je uložená v tomto počítači a hesla v systémové klíčence. MailPoint se spojuje jen s tvými poštovními servery, případně s přihlášením Microsoftu. Když povolíš obrázky z internetu, stáhnou se ze serverů odesílatele.</p></>
 }
-const BODY: Record<Page, () => ReactNode> = { settings: General, look: LookPage, accounts: Accounts, read: Reading, write: Writing, signatures: Signatures, templates: Templates, rules: Rules, labels: Labels, notify: Notices, calendar: CalendarPage, keys: KeysPage, backup: Backup, about: About }
+const BODY: Record<Page, () => ReactNode> = { settings: General, look: LookPage, accounts: Accounts, read: Reading, write: Writing, signatures: Signatures, templates: Templates, ai: AiPage, rules: Rules, labels: Labels, notify: Notices, calendar: CalendarPage, keys: KeysPage, backup: Backup, about: About }
 
 export function Settings({ page }: { page: Page }) {
   const s = useStore(), Body = BODY[page], close = () => s.set({ dialog: undefined }), name = PAGES.find(p => p[0] === page)![1]

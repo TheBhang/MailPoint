@@ -35,7 +35,7 @@ jobs:
           A=target/release/bundle/macos/MailPoint.app
           test "$(lipo -archs $A/Contents/MacOS/mailpoint)" = x86_64
           codesign --verify --deep --strict $A
-          ditto -c -k --keepParent $A MailPoint-0.5.0-mac-intel.zip
+          ditto -c -k --keepParent $A MailPoint-0.6.0-mac-intel.zip
           open $A
           sleep 12
           pgrep -x mailpoint
@@ -45,6 +45,6 @@ jobs:
         with:
           name: MailPoint-Mac-Intel
           path: |
-            MailPoint-0.5.0-mac-intel.zip
+            MailPoint-0.6.0-mac-intel.zip
             snimek.png
           if-no-files-found: error
