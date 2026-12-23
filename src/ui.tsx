@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronDown, X } from 'lucide-react'
 import DOMPurify from 'dompurify'
 import { Store } from './core/store'
@@ -7,6 +8,27 @@ import { colorsOf, derive, readAppearance, type Appearance, type Look } from './
 export const store = new Store(window.localStorage)
 export const cleanHtml = (html: string) => DOMPurify.sanitize(html, { FORCE_BODY: true, ADD_TAGS: ['style'], FORBID_TAGS: ['form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'meta', 'base', 'link'] })
 store.clean = cleanHtml
+store.hold = true
+store.swap = (html, sign, only) => {
+  const d = new DOMParser().parseFromString(html, 'text/html'), old = d.querySelector('.mp-signature')
+  const flat = (x: string) => { const e = new DOMParser().parseFromString(x, 'text/html').body; return `${e.textContent?.replace(/\s+/g, ' ').trim()}|${e.querySelectorAll('img').length}` }
+  if (old && only !== undefined && flat(old.outerHTML) !== flat(only)) return html
+  const next = sign ? new DOMParser().parseFromString(sign, 'text/html').body.firstElementChild : null
+  if (old) { if (next) old.replaceWith(next); else old.remove() } else if (next) d.body.append(...(only === undefined || !only ? [Object.assign(d.createElement('div'), { innerHTML: '<br>' }), next] : []))
+  return d.body.innerHTML
+}
+/** Přílohy konceptů přežijí zavření aplikace, jinak by nešlo odeslat později. */
+const files = () => new Promise<IDBObjectStore>((ok, no) => {
+  const r = indexedDB.open('mailpoint', 1)
+  r.onupgradeneeded = () => { r.result.createObjectStore('files') }
+  r.onsuccess = () => { const t = r.result.transaction('files', 'readwrite'); t.oncomplete = t.onabort = () => r.result.close(); ok(t.objectStore('files')) }
+  r.onerror = () => no(r.error)
+})
+const done = <T,>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+store.vault = {
+  put: async (id, list) => { const f = await files(); if (list.length) await done(f.put(list, id)); else await done(f.delete(id)) },
+  all: async () => { const f = await files(), [keys, values] = await Promise.all([done(f.getAllKeys()), done(f.getAll())]); return keys.map((k, i) => [String(k), values[i]]) },
+}
 
 /** Nastavení tohoto počítače. */
 export const prefs = {
@@ -64,13 +86,13 @@ export function Popup({ items, pos, close }: { items: Item[]; pos: { x: number; 
     const i = all.indexOf(document.activeElement as HTMLButtonElement)
     all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus()
   }
-  return <>
+  return createPortal(<>
     <div className="backdrop" onClick={e => { e.stopPropagation(); close() }} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); close() }} />
     <div className="menu" role="menu" ref={ref} style={{ left: pos.x, top: pos.y }} onKeyDown={key} onClick={e => e.stopPropagation()}>
       {items.map((i, n) => <button key={n} role={i.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={i.checked} disabled={i.disabled}
         onClick={() => { close(); i.run() }}><span className="mi">{i.icon}</span>{i.label}{i.checked && <span className="check">✓</span>}</button>)}
     </div>
-  </>
+  </>, document.body)
 }
 
 export function Split({ icon, label, run, items, primary, disabled, hint }: { hint?: string; icon: ReactNode; label: string; run: () => void; items?: Item[]; primary?: boolean; disabled?: boolean }) {
@@ -83,12 +105,18 @@ export function Split({ icon, label, run, items, primary, disabled, hint }: { hi
 export function Modal({ title, close, children, wide, clear }: { title: string; close: () => void; children: ReactNode; wide?: boolean; clear?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => { (ref.current?.querySelector<HTMLElement>('[data-focus]') ?? ref.current?.querySelector<HTMLElement>('input,textarea'))?.focus() }, [])
-  return <div className={`overlay${clear ? ' clear' : ''}`} onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
+  return createPortal(<div className={`overlay${clear ? ' clear' : ''}`} onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') close() }}>
     <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
       <header><h2>{title}</h2><button className="icon" onClick={close} aria-label="Zavřít"><X size={16} /></button></header>
       {children}
     </div>
-  </div>
+  </div>, document.body)
+}
+
+/** Obvyklé časy pro odložení i pozdější odeslání. */
+export function laterTimes(): [string, number][] {
+  const at = (days: number, h: number) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d.getTime() }
+  return [['Za hodinu', Date.now() + 3_600_000], ...(new Date().getHours() < 18 ? [['Dnes večer (18:00)', at(0, 18)] as [string, number]] : []), ['Zítra ráno (8:00)', at(1, 8)], ['V pondělí (8:00)', at(((8 - new Date().getDay()) % 7) || 7, 8)]]
 }
 
 export function Avatar({ name, size = 30 }: { name: string; size?: number }) {

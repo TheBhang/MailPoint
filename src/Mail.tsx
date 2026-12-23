@@ -3,29 +3,18 @@ import {
   Archive, ArrowLeft, CalendarPlus, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Inbox, Printer,
   ListChecks, Mail as MailIcon, MailOpen, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, Sparkles, Star, Tag, Trash2, X, Zap,
 } from 'lucide-react'
-import { REPLIES, summarize } from './core/assistant'
-import { ME } from './core/sample'
+import { summarize } from './core/assistant'
+import { ROWS } from './core/options'
 import { fmtDateTime, parseView } from './core/store'
 import { FOLDERS, uid, type Filter, type Folder, type Message, type Role, type View } from './core/types'
-import { Avatar, cleanHtml, dayKey, isPhone, look, prefs, Menu, Modal, Popup, Split, store, time, toInput, useStore, type Item } from './ui'
+import { Avatar, cleanHtml, dayKey, isPhone, laterTimes, look, prefs, Menu, Modal, Popup, Split, store, time, toInput, useStore, type Item } from './ui'
 
 const icons: Record<Role, typeof Inbox> = { inbox: Inbox, sent: Send, drafts: FileText, archive: Archive, spam: ShieldX, trash: Trash2 }
 const Dot = ({ color }: { color: string }) => <span className="dot" style={{ background: color }} />
 const desk = () => !isPhone()
 const roleIcon = (f: Folder) => icons[f as Role] ?? FolderIcon
 
-export function snoozeItems(ids: string[], custom: () => void): Item[] {
-  const at = (days: number, h: number) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d.getTime() }
-  const monday = ((8 - new Date().getDay()) % 7) || 7
-  const go = (t: number) => () => store.snooze(ids, t, desk())
-  return [
-    { label: 'Za hodinu', run: go(Date.now() + 3_600_000) },
-    ...(new Date().getHours() < 18 ? [{ label: 'Dnes večer (18:00)', run: go(at(0, 18)) }] : []),
-    { label: 'Zítra ráno (8:00)', run: go(at(1, 8)) },
-    { label: 'V pondělí (8:00)', run: go(at(monday, 8)) },
-    { label: 'Vlastní čas…', run: custom },
-  ]
-}
+export const snoozeItems = (ids: string[], custom: () => void): Item[] => [...laterTimes().map(([label, t]) => ({ label, run: () => store.snooze(ids, t, desk()) })), { label: 'Vlastní čas…', run: custom }]
 const labelItems = (ids: string[]): Item[] => store.data.labels.map(l => ({
   label: l.name, icon: <Dot color={l.color} />, checked: ids.length > 0 && ids.every(id => store.message(id)?.labelIds.includes(l.id)), run: () => store.toggleLabel(l.id, ids),
 }))
@@ -57,7 +46,7 @@ function SnoozeDialog({ ids, close }: { ids: string[]; close: () => void }) {
   </Modal>
 }
 
-const replies = (m?: Message) => { const a = m && store.account(m.accountId); return REPLIES(a?.fullName || ME, !!a?.signature?.trim()) }
+const replies = (m?: Message) => m ? store.templates.map(t => ({ title: t.title, text: store.fill(t, m) })) : []
 
 export function Toolbar() {
   const s = useStore(), ids = s.ui.selection, m = s.current, none = !ids.length
@@ -69,7 +58,7 @@ export function Toolbar() {
       { label: 'Událost', icon: <CalendarPlus size={14} />, run: () => s.newEvent() },
       { label: 'Úkol', icon: <CheckSquare size={14} />, run: () => s.set({ section: 'tasks' }) }]} />
     <Split icon={<RefreshCw size={i} className={s.ui.syncing ? 'spin' : ''} />} label="Obnovit" disabled={s.ui.syncing} run={() => s.refresh()} />
-    <Split icon={<Reply size={i} />} label="Odpovědět" hint="R" disabled={!m} run={() => m && s.respond('reply', m)} items={replies(m).map(r => ({ label: `Šablona: ${r.title}`, run: () => m && s.respond('reply', m, r.text) }))} />
+    <Split icon={<Reply size={i} />} label="Odpovědět" hint="R" disabled={!m} run={() => m && s.respond('reply', m)} items={[...replies(m).map(r => ({ label: `Šablona: ${r.title}`, run: () => m && s.respond('reply', m, r.text) })), { label: 'Upravit šablony…', run: () => s.set({ dialog: 'templates' }) }]} />
     <Split icon={<ReplyAll size={i} />} label="Odpovědět všem" hint="A" disabled={!m} run={() => m && s.respond('all', m)} />
     <Split icon={<Forward size={i} />} label="Přeposlat" hint="F" disabled={!m} run={() => m && s.respond('forward', m)} />
     <Split icon={<Flag size={i} />} label="Označit" disabled={none} run={() => s.toggle(ids, 'flagged')} items={[...markItems(ids), ...labelItems(ids)]} />
@@ -200,7 +189,7 @@ export function MessageList() {
   const [ctx, setCtx] = useState<{ x: number; y: number }>()
   const [snooze, setSnooze] = useState(false)
   const box = useRef<HTMLDivElement>(null), [scroll, setScroll] = useState({ top: 0, height: 900 })
-  const style = look(), rowH = isPhone() ? 64 : { classic: 48, clean: 76, tech: 24, focus: 50 }[style], headH = { classic: 26, clean: 34, tech: 22, focus: 38 }[style], day = new Date().toDateString()
+  const style = look(), rowH = isPhone() ? 64 : ROWS[s.opt('density')][style], headH = { classic: 26, clean: 34, tech: 22, focus: 38 }[style], day = new Date().toDateString()
   // Kreslí se jen viditelné řádky, takže nevadí ani desítky tisíc zpráv.
   const { lines, total, tops } = useMemo(() => {
     const lines: Line[] = [], tops = new Map<string, number>()
@@ -268,10 +257,10 @@ export function MessageList() {
           onClick={e => e.shiftKey ? range(m) : open(m, e.metaKey || e.ctrlKey)}
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(m, false) } }}
           onContextMenu={e => { e.preventDefault(); if (!on) s.set({ selection: [m.id] }); setCtx({ x: e.clientX, y: e.clientY }) }}>
-          <Avatar name={who} />
+          {s.opt('avatars') && <Avatar name={who} />}
           <span className="mid"><span className="who">{who}</span><span className="subj">{m.subject || '(bez předmětu)'}</span>
-            {style !== 'classic' && <span className="snip">{m.body.slice(0, 260).replace(/\s+/g, ' ')}</span>}</span>
-          <span className="end"><time>{m.snoozedUntil ? fmtDateTime(m.snoozedUntil) : shortDate(m)}</time><span className="marks">
+            {(style !== 'classic' || s.opt('snippets')) && <span className="snip">{m.body.slice(0, 260).replace(/\s+/g, ' ')}</span>}</span>
+          <span className="end"><time title={m.sendAt ? 'Kdy zpráva odejde' : undefined}>{m.sendAt ? `Odejde ${fmtDateTime(m.sendAt)}` : m.snoozedUntil ? fmtDateTime(m.snoozedUntil) : shortDate(m)}</time><span className="marks">
             {m.attachments.length > 0 && <Paperclip size={12} />}{m.flagged && <Flag size={12} className="flag" />}{m.pinned && <Pin size={12} />}
             {m.labelIds.map(l => <Tag key={l} size={12} style={{ color: s.label(l)?.color, fill: s.label(l)?.color }} />)}
             <Dot color={s.account(m.accountId)?.color ?? '#888'} /></span></span>
@@ -305,19 +294,20 @@ export function Reader() {
   const [summary, setSummary] = useState<string>()
   const [snooze, setSnooze] = useState(false), [images, setImages] = useState<string>()
   const [full, setFull] = useState<{ id: string; text: string; html?: string | null; note?: string | null; error?: string }>()
-  const id = m?.id
+  // Rozepsané zprávy jsou jen v aplikaci, na serveru by se hledaly marně.
+  const id = m?.id, draft = m?.folder === 'drafts'
   useEffect(() => {
-    if (!id || !store.live) return
+    if (!id || draft || !store.live) return
     let on = true
     store.backend!.call<{ text: string; html: string | null; note: string | null }>('mail.body', { id }).then(b => on && setFull({ id, ...b }), e => on && setFull({ id, text: '', error: String(e.message ?? e) }))
     return () => { on = false }
-  }, [id])
+  }, [id, draft])
   const style = look()
   if (!m) return <main className="reader blank">{style === 'focus' && s.ui.selection.length > 1 && <FocusBar />}{style === 'clean' && <Actions />}<MailIcon size={42} strokeWidth={1} /><p>{s.ui.selection.length > 1 ? `Vybráno zpráv: ${s.ui.selection.length}` : 'Vyber zprávu ze seznamu.'}</p></main>
-  const ids = [m.id], loaded = full?.id === m.id ? full : undefined, html = s.live ? loaded?.html : undefined
+  const ids = [m.id], loaded = full?.id === m.id ? full : undefined, html = s.live && !s.opt('plain') ? draft ? m.html : loaded?.html : undefined
   const download = (i: number) => s.live ? void s.backend!.saveAttachment(m.id, m.attachments[i].index ?? i).then(f => s.toast(`Uloženo do Stažených: ${f.name}`, undefined, f.path && s.backend?.reveal ? { label: 'Ukázat', run: () => s.backend!.reveal!(f.path!) } : undefined), e => s.toast(String(e.message ?? e))) : s.toast('Ukázková příloha nemá obsah.')
   const thread = m.thread ? s.data.messages.filter(x => x.thread === m.thread && x.accountId === m.accountId && x.folder !== 'trash').sort((a, b) => a.date - b.date) : []
-  const trusted = prefs.get('trusted').split('\n'), show = images === m.id || trusted.includes(m.fromAddress.toLowerCase()) && m.folder !== 'spam'
+  const trusted = prefs.get('trusted').split('\n'), show = images === m.id || (s.opt('images') === 'always' || trusted.includes(m.fromAddress.toLowerCase())) && m.folder !== 'spam'
   const serverDraft = m.folder.startsWith('x:') && s.folderTitle(m.accountId, m.folder) === 'Koncepty na serveru'
   return <main className="reader" aria-label="Zpráva">
     {style === 'focus' && <FocusBar />}{style === 'clean' && <Actions />}
@@ -349,8 +339,8 @@ export function Reader() {
       {serverDraft && <p className="remote">Tohle je rozepsaná zpráva z jiného programu.<button className="btn small" onClick={() => s.newDraft({ accountId: m.accountId, to: m.to, cc: m.cc, subject: m.subject, body: loaded?.text ?? m.body })}>Pokračovat v psaní</button></p>}
       {html ? <>{!show && /(src|background)\s*=\s*["']?\s*(https?:)?\/\/|url\(\s*["']?(https?:)?\/\//i.test(html) && <p className="remote">Obrázky z internetu jsou skryté.<button className="btn small" onClick={() => setImages(m.id)}>Zobrazit</button>
         {m.folder !== 'spam' && <button className="btn small" onClick={() => prefs.set('trusted', [...trusted, m.fromAddress.toLowerCase()].filter(Boolean).join('\n'))}>Vždy od odesílatele</button>}</p>}
-        <HtmlMail html={html} images={show} /></> : <article>{loaded?.text || m.body}</article>}
-      {m.folder !== 'sent' && <div className="replies">{replies(m).map(r => <button className="btn small" key={r.title} onClick={() => s.respond('reply', m, r.text)}>{r.title}</button>)}</div>}
+        <HtmlMail html={html} images={show} /></> : <article style={s.opt('readSize') === 14 ? undefined : { fontSize: s.opt('readSize') }}>{loaded?.text || m.body}</article>}
+      {m.folder !== 'sent' && !draft && s.opt('chips') && <div className="replies">{replies(m).map(r => <button className="btn small" key={r.title} onClick={() => s.respond('reply', m, r.text)}>{r.title}</button>)}</div>}
     </div>
     {snooze && <SnoozeDialog ids={ids} close={() => setSnooze(false)} />}
   </main>

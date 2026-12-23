@@ -13,6 +13,9 @@
       keys('k'); await wait(300); [...document.querySelectorAll('.targets button')].find(b => b.innerText.startsWith('Motiv: ' + n)).click(); await wait(300)
       say('motiv', [document.documentElement.dataset.look, document.querySelectorAll('.row').length, !!document.querySelector('article'), getComputedStyle(document.body).backgroundColor])
     }
+    keys(','); await wait(400); const pages = document.querySelectorAll('.settings nav button').length, empty = []
+    for (let i = 0; i < pages; i++) { const b = document.querySelectorAll('.settings nav button')[i]; b.click(); await wait(150); const p = document.querySelector('.pagebody'); if (!p?.innerText.trim() || p.scrollWidth > p.clientWidth + 1) empty.push(b.innerText) }
+    say('nastaveni', [pages, empty]); document.querySelector('[aria-label="Zavřít nastavení"]').click(); await wait(200)
     say('ucty', await window.__TAURI_INTERNALS__.invoke('call', { method: 'accounts.list', params: {} }))
     say('HOTOVO')
   } catch (e) { say('CHYBA', e.message) }

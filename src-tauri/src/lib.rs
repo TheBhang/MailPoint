@@ -61,6 +61,16 @@ async fn save_attachment(app: AppHandle, core: State<'_, Core>, id: String, inde
     Ok(json!({ "name": path.file_name().map(|n| n.to_string_lossy()), "path": path }))
 }
 
+/// Záloha nastavení; jméno i umístění hlídá stejná funkce jako u příloh.
+#[tauri::command]
+fn save_text(app: AppHandle, name: String, text: String) -> Res<Value> {
+    let path = save_new(&app.path().download_dir().map_err(err)?, &name, text.as_bytes())?;
+    Ok(json!({ "name": path.file_name().map(|n| n.to_string_lossy()), "path": path }))
+}
+
+#[tauri::command]
+fn zoom(window: WebviewWindow, percent: f64) -> Res<()> { window.set_zoom(percent.clamp(80.0, 160.0) / 100.0).map_err(err) }
+
 #[tauri::command]
 fn reveal(app: AppHandle, path: PathBuf) -> Res<()> {
     if path.parent() != Some(&app.path().download_dir().map_err(err)?) { return Err("Nepovolená cesta".into()) }
@@ -109,7 +119,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _| { show(app); for a in args.into_iter().skip(1) { open_mailto(app, a) } }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![call, save_attachment, reveal, notify, badge, print_page, pending_mailto, #[cfg(debug_assertions)] test_report])
+        .invoke_handler(tauri::generate_handler![call, save_attachment, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, #[cfg(debug_assertions)] test_report])
         .setup(|app| {
             let engine = Arc::new(open_engine(app.path().app_data_dir()?)?);
             let first = std::env::args().skip(1).filter(|a| a.to_ascii_lowercase().starts_with("mailto:")).collect();

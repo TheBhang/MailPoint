@@ -10,6 +10,9 @@ export interface Backend {
   onChange?(f: () => void): void
   /** Kliknutí na emailovou adresu v systému nebo ve zprávě. */
   onMailto?(f: (url: string) => void): void
+  /** Uloží textový soubor do Stažených. */
+  saveText?(name: string, text: string): Promise<{ name: string; path?: string }>
+  zoom?(percent: number): void
   notify?(title: string, body: string): void
   badge?(count: number): void
   reveal?(path: string): void
@@ -21,6 +24,8 @@ export const appBackend: Backend = {
   kind: 'app',
   call: (method, params = {}) => invoke('call', { method, params }),
   saveAttachment: (id, index) => invoke('save_attachment', { id, index }),
+  saveText: (name, text) => invoke('save_text', { name, text }),
+  zoom: percent => void invoke('zoom', { percent }).catch(() => {}),
   onChange: f => void listen('mail-changed', f),
   onMailto: f => void listen<string>('mailto', e => f(e.payload)).then(() => invoke<string[]>('pending_mailto')).then(l => l.forEach(f)),
   notify: (title, body) => void invoke('notify', { title, body }).catch(() => {}),

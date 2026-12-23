@@ -1,3 +1,4 @@
+import type { Option } from './options'
 export type Role = 'inbox' | 'sent' | 'drafts' | 'archive' | 'spam' | 'trash'
 /** Role, nebo `x:<název na serveru>` u vlastní složky. */
 export type Folder = string
@@ -7,6 +8,9 @@ export const FOLDERS: Record<Role, string> = {
   archive: 'Archiv', spam: 'Nevyžádaná pošta', trash: 'Koš',
 }
 export interface Account { id: string; name: string; fullName?: string; address: string; color: string; signature?: string; clientId?: string }
+/** `html` je vždy vyčištěné rozhraním. */
+export interface Signature { id: string; name: string; html: string }
+export interface Template { id: string; title: string; text: string }
 export interface OutFile { name: string; size: number; data: string }
 export interface Label { id: string; name: string; color: string }
 export interface Attachment { name: string; size: string; index?: number }
@@ -22,6 +26,8 @@ export interface Message {
   labelIds: string[]; attachments: Attachment[]
   /** Jen u konceptů: na co odpovídáme nebo co přeposíláme. */
   replyTo?: string; forwardOf?: string; bcc?: string; html?: string; quoteText?: string
+  /** Kdy má koncept sám odejít, a jména příloh, bez kterých odejít nesmí. */
+  sendAt?: number; fileNames?: string[]
   /** Společný identifikátor konverzace. */
   thread?: string
 }
@@ -42,6 +48,7 @@ export interface Task { id: string; title: string; due?: number; done: boolean; 
 export interface MailData {
   accounts: Account[]; messages: Message[]; labels: Label[]; rules: Rule[]
   events: CalendarEvent[]; tasks: Task[]; arrivals: number; folders?: FolderInfo[]
+  signatures?: Signature[]; templates?: Template[]; options?: Option[]
 }
 /** all | unread | flagged | snoozed | folder:<účet>:<složka> | label:<id> */
 export type View = string

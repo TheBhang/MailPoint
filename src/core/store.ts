@@ -2,8 +2,10 @@ import { arrival, makeSample, ME } from './sample'
 import { SignedOut, type Backend } from './backend'
 import { merge, type Doc } from './merge'
 import { occurrences } from './calendar'
-import { signatureHtml, textToHtml } from './html'
-import type { Account, CalendarEvent, Contact, Filter, Folder, FolderInfo, MailData, Message, OutFile, Role, Rule, View } from './types'
+import { fillTemplate, TEMPLATES } from './assistant'
+import { htmlToText, signatureHtml, textToHtml } from './html'
+import { FONTS, OPTIONS, type Options } from './options'
+import type { Account, CalendarEvent, Contact, Filter, Folder, FolderInfo, MailData, Message, OutFile, Role, Rule, Signature, Template, View } from './types'
 import { FOLDERS, uid } from './types'
 
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -21,10 +23,12 @@ export const validRecipients = (s: string) => {
 /** Stačí kterékoli z polí Komu, Kopie a Skrytá kopie, ale všechna vyplněná musí být platná. */
 export const recipientsOk = (m: Message) => { const all = [m.to, m.cc, m.bcc ?? ''].filter(x => x.trim()); return all.length > 0 && all.every(validRecipients) }
 
+/** Vše kromě seznamu příkazů jsou stránky nastavení. */
+export type Dialog = 'commands' | 'settings' | 'look' | 'accounts' | 'signatures' | 'templates' | 'read' | 'write' | 'notify' | 'calendar' | 'rules' | 'labels' | 'keys' | 'backup' | 'about'
 export interface UI {
   section: 'mail' | 'calendar' | 'tasks'
   view: View; selection: string[]; search: string; filter: Filter
-  composeId?: string; event?: CalendarEvent; dialog?: 'rules' | 'labels' | 'accounts' | 'settings' | 'look' | 'commands'
+  composeId?: string; event?: CalendarEvent; dialog?: Dialog
   toast?: string; undo?: Message[]; action?: { label: string; run: () => void }
   /** Potvrzení před krokem, který nejde vrátit. */
   ask?: { title: string; text: string; label: string; run: () => void }
@@ -53,6 +57,11 @@ export class Store {
   contacts: Contact[] = []
   /** Nastavuje rozhraní: vyčistí cizí HTML před odesláním a rozhodne o upozornění. */
   clean: (html: string) => string = () => ''
+  /** Rozhraní zapne zdržení před odesláním a trvalé uložení příloh. */
+  hold = false
+  vault?: { put(id: string, files: OutFile[]): Promise<void>; all(): Promise<[string, OutFile[]][]> }
+  /** Vymění podpis v rozepsaném textu; `only` ho nechá být, když ho uživatel upravil. */
+  swap: (html: string, sign: string, only?: string) => string = (h, sign, only) => only && h.includes(only) ? h.replace(only, sign) : h + sign
   announce?: (messages: Message[]) => void
   remind?: (title: string, text: string) => void
   private hits?: { q: string; ids: Set<string> }
@@ -69,6 +78,8 @@ export class Store {
   private epoch = 0
   private stateTimer?: ReturnType<typeof setTimeout>
   private stateQueue: Promise<void> = Promise.resolve()
+  private readTimer?: ReturnType<typeof setTimeout>
+  private outTimer?: ReturnType<typeof setTimeout>
   private listeners = new Set<() => void>()
   private version = 0
   private toastTimer?: ReturnType<typeof setTimeout>
@@ -159,7 +170,12 @@ export class Store {
     this.tour = false
     this.set({ welcome: undefined, dialog: undefined, section: 'mail', view: 'all', selection: [], composeId: undefined, undo: undefined, search: '', filter: 'all' })
     if (state) this.adopt(state); else this.scheduleState()
+    this.upgradeSignatures()
+    await this.restoreFiles()
+    const start = this.opt('start')
+    if (start === 'unread') this.set({ view: 'unread' }); else if (start !== 'all') this.set({ section: start })
     await this.reload()
+    this.outbox()
     void this.sync()
   }
   private goDemo() {
@@ -185,19 +201,19 @@ export class Store {
       if (labelIds.length || pinned || snoozedUntil || returnedAt) meta.set(id, { id, labelIds, pinned, snoozedUntil, returnedAt } as { id: string })
       else meta.delete(id)
     }
-    const { labels, rules, events, tasks } = this.data
-    return JSON.parse(JSON.stringify({ labels, rules, events, tasks, drafts: this.data.messages.filter(m => m.folder === 'drafts'), meta: [...meta.values()] }))
+    const { labels, rules, events, tasks, signatures, templates, options } = this.data
+    return JSON.parse(JSON.stringify({ labels, rules, events, tasks, signatures, templates, options, drafts: this.data.messages.filter(m => m.folder === 'drafts'), meta: [...meta.values()] }))
   }
   private withMeta(m: Message, meta: Doc['meta'] = []): Message {
     const x = meta.find(i => i.id === m.id) as Partial<Message> | undefined
     return { ...m, labelIds: x?.labelIds ?? [], pinned: x?.pinned ?? false, snoozedUntil: x?.snoozedUntil, returnedAt: x?.returnedAt }
   }
   private adopt(d: Doc) {
-    const x = d as unknown as Pick<MailData, 'labels' | 'rules' | 'events' | 'tasks'> & { drafts?: Message[] }
+    const x = d as unknown as Pick<MailData, 'labels' | 'rules' | 'events' | 'tasks' | 'signatures' | 'templates' | 'options'> & { drafts?: Message[] }
     const open = this.message(this.ui.composeId)
     const drafts = (x.drafts ?? []).map(m => m.id === open?.id ? open : m)
     this.data = {
-      ...this.data, labels: x.labels ?? [], rules: x.rules ?? [], events: x.events ?? [], tasks: x.tasks ?? [],
+      ...this.data, labels: x.labels ?? [], rules: x.rules ?? [], events: x.events ?? [], tasks: x.tasks ?? [], signatures: x.signatures, templates: x.templates, options: x.options,
       messages: [...this.data.messages.filter(m => m.folder !== 'drafts').map(m => this.withMeta(m, d.meta)), ...drafts],
     }
     this.emit()
@@ -330,20 +346,24 @@ export class Store {
     try {
       const quote = m.quoteText ? await this.quote(m) : ''
       const text = m.quoteText ? `${m.body.trimEnd()}\n\n${m.quoteText}` : m.body
-      const html = m.html === undefined ? undefined : `<div style="font-family:-apple-system,'Segoe UI',Arial,sans-serif;font-size:14px">${this.clean(m.html)}</div>${quote ? `<br><div>${textToHtml(this.quoteHead(m))}</div><blockquote style="margin:8px 0 0;padding-left:12px;border-left:2px solid #bbb">${quote}</blockquote>` : ''}`
-      const join = (x = '') => splitList(x).join(', ')
+      const html = m.html === undefined ? undefined : `<div style="font-family:${FONTS[this.opt('font')]?.css ?? FONTS.system.css};font-size:${this.opt('fontSize')}px">${this.clean(m.html)}</div>${quote ? `<br><div>${textToHtml(this.quoteHead(m))}</div><blockquote style="margin:8px 0 0;padding-left:12px;border-left:2px solid #bbb">${quote}</blockquote>` : ''}`
+      const join = (x = '') => splitList(x).join(', '), own = this.account(m.accountId)?.address
+      const bcc = join(m.bcc) + (this.opt('bccSelf') && own ? `${m.bcc?.trim() ? ', ' : ''}${own}` : '')
       const r = await this.backend!.call<{ warning?: string }>('mail.send', {
-        accountId: m.accountId, to: join(m.to), cc: join(m.cc), bcc: join(m.bcc), subject: m.subject, body: text, html, replyTo: m.replyTo, forwardOf: m.forwardOf, files: this.files.get(m.id) ?? [],
+        accountId: m.accountId, to: join(m.to), cc: join(m.cc), bcc, subject: m.subject, body: text, html, replyTo: m.replyTo, forwardOf: m.forwardOf, files: this.files.get(m.id) ?? [],
       })
-      this.files.delete(m.id); this.quotes.delete(m.id)
+      this.setFiles(m.id, []); this.quotes.delete(m.id)
       this.change({ messages: this.data.messages.filter(x => x.id !== m.id) })
       this.set({ composeId: this.ui.composeId === m.id ? undefined : this.ui.composeId })
       this.toast(r.warning ?? 'Odesláno')
       void this.sync(false)
     } catch (e) {
       if (e instanceof SignedOut) this.problem(e)
-      else this.toast(say(e))
-    } finally { this.set({ sending: false }) }
+      else {
+        this.toast(`Neodesláno, zpráva zůstala v Konceptech. ${say(e)}`)
+        if (m.sendAt) this.remind?.('Zpráva se neodeslala', `${m.subject || '(bez předmětu)'} zůstala v Konceptech.`)
+      }
+    } finally { this.set({ sending: false }); this.outbox() }
   }
   private quoteHead(m: Message) { return (m.quoteText ?? '').split('\n\n')[0] }
   /** HTML citace; když původní zpráva už není, poslouží uložený text. */
@@ -454,7 +474,9 @@ export class Store {
     const s = this.ui.selection
     if (extend) return this.set({ selection: s.includes(id) ? s.filter(x => x !== id) : [...s, id] })
     this.set({ selection: [id] })
-    if (this.message(id)?.unread) this.update([id], () => ({ unread: false }))
+    clearTimeout(this.readTimer)
+    const wait = this.opt('markRead'), read = () => { if (this.message(id)?.unread && this.current?.id === id) this.update([id], () => ({ unread: false })) }
+    if (wait === 0) read(); else if (wait > 0) this.readTimer = setTimeout(read, wait * 1000)
   }
   step(delta: number) {
     const list = this.visible
@@ -467,7 +489,8 @@ export class Store {
     const list = this.visible, gone = new Set(ids)
     const last = list.reduce((at, m, i) => gone.has(m.id) ? i : at, -1)
     const free = (m: Message) => !gone.has(m.id)
-    const next = last < 0 ? undefined : list.slice(last + 1).find(free) ?? list.slice(0, last).reverse().find(free)
+    const down = list.slice(last + 1).find(free), up = list.slice(0, Math.max(last, 0)).reverse().find(free), after = this.opt('after')
+    const next = last < 0 || after === 'list' ? undefined : after === 'prev' ? up ?? down : down ?? up
     const before = this.data.messages.filter(m => gone.has(m.id))
     this.update(ids, f)
     if (this.ui.selection.some(x => gone.has(x))) {
@@ -488,12 +511,13 @@ export class Store {
     if (!can.length) return
     this.remove(can, `Přesunuto: ${this.folderTitle(this.message(can[0])!.accountId, folder)}`, () => ({ folder, snoozedUntil: undefined }), advance)
   }
-  trash(ids: string[], advance = true): void {
+  trash(ids: string[], advance = true, sure = false): void {
     const all = ids.flatMap(id => this.message(id) ?? [])
     const drafts = this.live ? all.filter(m => m.folder === 'drafts') : []
     if (drafts.length) return this.discard(drafts.map(m => m.id))
     const dead = all.filter(m => m.folder === 'trash')
     if (dead.length) return this.purge(dead.map(m => m.id))
+    if (ids.length && this.opt('askTrash') && !sure) return this.set({ ask: { title: ids.length > 1 ? `Smazat zprávy (${ids.length})?` : 'Smazat zprávu?', text: 'Přesune se do koše, odkud ji jde vrátit.', label: 'Smazat', run: () => this.trash(ids, advance, true) } })
     if (!this.live) return this.remove(ids, `Přesunuto: ${FOLDERS.trash}`, () => ({ folder: 'trash', snoozedUntil: undefined }), advance)
     this.move(ids, 'trash', advance)
   }
@@ -598,13 +622,13 @@ export class Store {
   // Psaní
   newDraft(d: Partial<Message> = {}) {
     const { kind, a } = parseView(this.ui.view)
-    const accountId = d.accountId ?? (kind === 'folder' ? a : this.data.accounts[0].id), account = this.account(accountId)
-    const sign = signatureHtml(account?.signature)
+    const accountId = d.accountId ?? (kind === 'folder' ? a : (this.account(this.opt('defaultAccount')) ?? this.data.accounts[0]).id), account = this.account(accountId)
+    const signature = this.signatureFor(accountId, d.replyTo || d.forwardOf ? 'reply' : 'new'), sign = signatureHtml(signature)
     const m: Message = {
       id: uid(), folder: 'drafts', fromName: account?.fullName ?? ME, fromAddress: account?.address ?? '',
       to: '', cc: '', subject: '', date: Date.now(), unread: false, flagged: false, pinned: false, labelIds: [], attachments: [], ...d, accountId,
       html: `${d.body ? textToHtml(d.body) : '<div><br></div>'}${sign && `<div><br></div>${sign}`}`,
-      body: `${d.body ?? ''}${sign && `\n\n${account!.signature!.trim()}`}`,
+      body: `${d.body ?? ''}${sign && `\n\n${htmlToText(signature!.html)}`}`,
     }
     this.closeCompose()
     this.change({ messages: [...this.data.messages, m] })
@@ -635,7 +659,7 @@ export class Store {
     const rest = kind === 'reply' ? [] : [...splitList(m.to), ...splitList(m.cc)].filter(x => !own.includes(x.toLowerCase()) && !primary.includes(x))
     this.newDraft({
       accountId: m.accountId, replyTo: m.id, subject, to: primary.join(', '), cc: [...new Set(rest)].join(', '), body: text,
-      quoteText: `${fmtDateTime(m.date)}, ${m.fromName} <${m.fromAddress}>:\n\n${body.split('\n').map(l => `> ${l}`).join('\n')}`,
+      quoteText: !this.opt('quote') ? undefined : `${fmtDateTime(m.date)}, ${m.fromName} <${m.fromAddress}>:\n\n${body.split('\n').map(l => `> ${l}`).join('\n')}`,
     })
   }
   /** Odkaz mailto: ze systému nebo ze zprávy. */
@@ -648,13 +672,17 @@ export class Store {
     this.newDraft({ to: [text(m[1]), q.get('to')].filter(Boolean).join(', '), cc: q.get('cc') ?? '', bcc: q.get('bcc') ?? '', subject: q.get('subject') ?? '', body: q.get('body') ?? '' })
   }
   setSender(id: string, accountId: string) {
-    const a = this.account(accountId)!, m = this.message(id)!, old = this.account(m.accountId)?.signature?.trim()
-    this.update([id], () => ({
-      accountId, fromAddress: a.address, fromName: a.fullName ?? m.fromName,
-      // Podpis se vymění, jen když ho uživatel nepřepsal.
-      ...(m.html && old && m.html.includes(signatureHtml(old)) ? { html: m.html.replace(signatureHtml(old), signatureHtml(a.signature)), body: m.body.replace(old, a.signature?.trim() ?? '') }
-        : m.html && !old && a.signature?.trim() ? { html: `${m.html}<div><br></div>${signatureHtml(a.signature)}`, body: `${m.body}\n\n${a.signature.trim()}` } : {}),
-    }))
+    const a = this.account(accountId)!, m = this.message(id)!, kind = m.replyTo || m.forwardOf ? 'reply' : 'new'
+    const old = signatureHtml(this.signatureFor(m.accountId, kind))
+    this.update([id], () => ({ accountId, fromAddress: a.address, fromName: a.fullName ?? m.fromName }))
+    this.putSignature(id, this.signatureFor(accountId, kind), old)
+  }
+  /** Bez `only` nahradí jakýkoli podpis, jinak jen ten nezměněný. */
+  putSignature(id: string, sign?: Signature, only?: string) {
+    const m = this.message(id), next = signatureHtml(sign)
+    if (!m?.html || only === next) return
+    const html = this.swap(m.html, next, only)
+    if (html !== m.html) this.update([id], () => ({ html, body: htmlToText(html) }))
   }
   discard(ids: string | string[]): void {
     const list = [ids].flat()
@@ -667,21 +695,122 @@ export class Store {
   closeCompose() {
     const m = this.message(this.ui.composeId)
     this.set({ composeId: undefined })
-    const sign = this.account(m?.accountId ?? '')?.signature?.trim() ?? ''
-    if (m?.folder === 'drafts' && !m.to && !m.cc && !m.bcc && !m.subject && [sign, ''].includes(m.body.trim()) && !m.html?.includes('<img') && !this.files.get(m.id)?.length)
+    this.outbox()
+    const flat = (x: string) => x.replace(/\s+/g, ' ').trim(), signs = (this.data.signatures ?? []).map(x => flat(htmlToText(x.html)))
+    if (m?.folder === 'drafts' && !m.to && !m.cc && !m.bcc && !m.subject && ['', ...signs].includes(flat(m.body)) && !m.replyTo && !m.forwardOf && !this.files.get(m.id)?.length && (!m.html?.includes('<img') || (this.data.signatures ?? []).some(x => m.html!.includes(x.html))))
       this.change({ messages: this.data.messages.filter(x => x.id !== m.id) })
   }
   /** V ukázce se zpráva jen přesune do Odeslaných, nikam neodchází. */
-  send(id: string, sure = false) {
+  send(id: string, sure = false, at?: number) {
     const m = this.message(id)
     if (!m || !recipientsOk(m)) return false
-    const doubt = !m.subject.trim() ? 'Zpráva nemá předmět.' : /přílo[hz]|attach/i.test(m.body) && !this.files.get(id)?.length && !(m.forwardOf && m.attachments.length) ? 'V textu píšeš o příloze, ale žádná není přidaná.' : ''
-    if (doubt && !sure) { this.set({ ask: { title: 'Odeslat i tak?', text: doubt, label: 'Odeslat', run: () => this.send(id, true) } }); return true }
-    if (this.live) { if (!this.ui.sending) void this.deliver(m); return true }
-    this.update([id], () => ({ folder: 'sent', date: Date.now() }))
+    const doubt = this.opt('warnSubject') && !m.subject.trim() ? 'Zpráva nemá předmět.' : this.opt('warnFiles') && /přílo[hz]|attach/i.test(m.body) && !this.files.get(id)?.length && !(m.forwardOf && m.attachments.length) ? 'V textu píšeš o příloze, ale žádná není přidaná.' : ''
+    if (doubt && !sure) { this.set({ ask: { title: 'Odeslat i tak?', text: doubt, label: 'Odeslat', run: () => this.send(id, true, at) } }); return true }
+    if (!this.live) {
+      this.update([id], () => ({ folder: 'sent', date: Date.now() }))
+      if (this.ui.composeId === id) this.set({ composeId: undefined })
+      this.toast('Uloženo do Odeslaných. V ukázkovém režimu se nic neodeslalo.')
+      return true
+    }
+    const wait = this.hold ? this.opt('undoSeconds') : 0
+    if (!at && !wait) { if (!this.ui.sending) void this.deliver(m); return true }
+    const sendAt = at ?? Date.now() + wait * 1000
+    this.update([id], () => ({ sendAt, fileNames: this.files.get(id)?.map(f => f.name) }))
     if (this.ui.composeId === id) this.set({ composeId: undefined })
-    this.toast('Uloženo do Odeslaných. V ukázkovém režimu se nic neodeslalo.')
+    this.outbox()
+    this.toast(at ? `Odejde ${fmtDateTime(at)}. Počítač i MailPoint musí být zapnuté.` : 'Odesílám…', undefined, { label: at ? 'Zrušit' : 'Zpět', run: () => this.recall(id) })
     return true
+  }
+  /** Zastaví zprávu, která ještě neodešla, a otevře ji k úpravám. */
+  recall(id: string) {
+    if (!this.message(id)?.sendAt) return this.toast('Zpráva už odešla.')
+    this.update([id], () => ({ sendAt: undefined }))
+    this.set({ composeId: id, section: 'mail', toast: undefined, action: undefined })
+  }
+  /** Odešle zprávy, jejichž čas nastal. Otevřený koncept počká na zavření. */
+  outbox(now = Date.now()): void {
+    clearTimeout(this.outTimer)
+    if (!this.live) return
+    const queue = this.data.messages.filter(m => m.folder === 'drafts' && m.sendAt && m.id !== this.ui.composeId).sort((a, b) => a.sendAt! - b.sendAt!), m = queue[0]
+    if (!m || this.ui.sending) return
+    if (m.sendAt! > now) { this.outTimer = setTimeout(() => this.outbox(), Math.min(m.sendAt! - now, 60_000)); return }
+    // Čas se smaže před odesláním, aby zpráva ani po pádu aplikace neodešla dvakrát.
+    this.update([m.id], () => ({ sendAt: undefined }))
+    const have = this.files.get(m.id)?.length ?? 0
+    if (have < (m.fileNames?.length ?? 0)) {
+      this.toast('Zpráva se neodeslala, chybí přílohy. Najdeš ji v Konceptech.')
+      this.remind?.('Zpráva se neodeslala', `${m.subject || '(bez předmětu)'}: chybí přílohy.`)
+      return this.outbox()
+    }
+    void this.syncState(true).then(() => this.deliver(m))
+  }
+  setFiles(id: string, files: OutFile[]) {
+    if (files.length) this.files.set(id, files); else this.files.delete(id)
+    this.vault?.put(id, files).catch(() => this.toast('Přílohy se nepodařilo uložit, zůstanou jen do zavření aplikace.'))
+    this.set({})
+  }
+  private async restoreFiles() {
+    const saved = await this.vault?.all().catch(() => []) ?? []
+    for (const [id, files] of saved) if (this.message(id)?.folder === 'drafts') this.files.set(id, files); else void this.vault!.put(id, []).catch(() => {})
+  }
+
+  // Nastavení, podpisy a šablony
+  opt<K extends keyof Options>(key: K): Options[K] {
+    const v = this.data.options?.find(o => o.id === key)?.value
+    return typeof v === typeof OPTIONS[key] ? v as Options[K] : OPTIONS[key]
+  }
+  setOpt<K extends keyof Options>(key: K, value: Options[K]) { this.putOption(key, value === OPTIONS[key] ? undefined : value) }
+  private putOption(id: string, value: unknown) {
+    const rest = (this.data.options ?? []).filter(o => o.id !== id)
+    this.change({ options: value === undefined ? rest : [...rest, { id, value }] })
+  }
+  /** '' znamená bez podpisu; odpovědi bez vlastní volby přebírají podpis nových zpráv. */
+  signatureId(accountId: string, kind: 'new' | 'reply'): string {
+    const get = (k: string) => this.data.options?.find(o => o.id === `sign:${k}:${accountId}`)?.value as string | undefined
+    return (kind === 'reply' ? get('reply') : undefined) ?? get('new') ?? ''
+  }
+  signatureFor(accountId: string, kind: 'new' | 'reply') { return this.data.signatures?.find(x => x.id === this.signatureId(accountId, kind)) }
+  setSignature(accountId: string, kind: 'new' | 'reply', id?: string) { this.putOption(`sign:${kind}:${accountId}`, id) }
+  replySignatureOwn(accountId: string) { return !!this.data.options?.some(o => o.id === `sign:reply:${accountId}`) }
+  muted(accountId: string) { return !!this.data.options?.some(o => o.id === `mute:${accountId}`) }
+  setMuted(accountId: string, on: boolean) { this.putOption(`mute:${accountId}`, on || undefined) }
+  /** Dřívější textový podpis účtu se jednou převede na nový. */
+  private upgradeSignatures() {
+    for (const a of this.data.accounts) {
+      const text = a.signature?.trim()
+      if (!text) continue
+      const id = `s-${a.id}`
+      if (!this.data.signatures?.some(x => x.id === id)) this.change({ signatures: [...this.data.signatures ?? [], { id, name: a.name, html: textToHtml(text) }] })
+      if (!this.data.options?.some(o => o.id === `sign:new:${a.id}`)) this.setSignature(a.id, 'new', id)
+      void this.syncState(true).then(() => this.saved.signatures?.some(x => x.id === id) ? this.updateAccount(a.id, { signature: '' }) : undefined).catch(() => {})
+    }
+  }
+  get templates(): Template[] { return this.data.templates ?? TEMPLATES }
+  /** Šablona vyplněná pro odpověď na zprávu, nebo pro rozepsaný koncept. */
+  fill(t: Template, m: Message) {
+    const a = this.account(m.accountId), draft = m.folder === 'drafts', name = draft ? this.contacts.find(c => c.address === splitList(m.to)[0]?.toLowerCase())?.name ?? '' : m.fromName
+    return fillTemplate(t.text, { me: a?.fullName || ME, to: name, signed: draft ? !!m.html?.includes('mp-signature') : !!this.signatureFor(m.accountId, 'reply') })
+  }
+  /** Záloha neobsahuje poštu, koncepty ani hesla. */
+  exportSettings() {
+    const { labels, rules, events, tasks, signatures, options } = this.data
+    return JSON.stringify({ mailpoint: 1, labels, rules, events, tasks, signatures: signatures ?? [], templates: this.templates, options: options ?? [] }, null, 1)
+  }
+  importSettings(text: string) {
+    let d: Record<string, unknown>
+    try { d = JSON.parse(text) } catch { throw new Error('Soubor není záloha MailPointu.') }
+    if (d?.mailpoint !== 1) throw new Error('Soubor není záloha MailPointu.')
+    const list = <T extends { id: string }>(key: string, mine: T[] = [], ok: (x: T) => boolean): T[] => {
+      const add = (Array.isArray(d[key]) ? d[key] as T[] : []).filter(x => x && typeof x.id === 'string' && ok(x)), ids = new Set(add.map(x => x.id))
+      return [...mine.filter(x => !ids.has(x.id)), ...add]
+    }
+    const str = (...x: unknown[]) => x.every(v => typeof v === 'string')
+    this.change({
+      labels: list('labels', this.data.labels, x => str(x.name, x.color)), rules: list('rules', this.data.rules, x => str(x.name, x.contains, x.field)),
+      events: list('events', this.data.events, x => str(x.title) && x.end > x.start), tasks: list('tasks', this.data.tasks, x => str(x.title)),
+      signatures: list<Signature>('signatures', this.data.signatures, x => str(x.name, x.html)).map(x => ({ ...x, html: this.clean(x.html) })),
+      templates: list('templates', this.data.templates, x => str(x.title, x.text)), options: list('options', this.data.options, x => 'value' in x),
+    })
   }
 
   // Kalendář a úkoly
@@ -691,7 +820,7 @@ export class Store {
   }
   newEvent(day = Date.now(), m?: Message) {
     const d = new Date(day); d.setHours(Math.min(new Date().getHours() + 1, 22), 0, 0, 0)
-    this.set({ event: { id: uid(), title: m?.subject ?? '', start: d.getTime(), end: d.getTime() + 3_600_000, notes: m ? `Ze zprávy od: ${m.fromName}` : '', color: '#2bb3a3', messageId: m?.id, remind: 15 } })
+    this.set({ event: { id: uid(), title: m?.subject ?? '', start: d.getTime(), end: d.getTime() + this.opt('eventMinutes') * 60_000, notes: m ? `Ze zprávy od: ${m.fromName}` : '', color: this.opt('eventColor'), messageId: m?.id, remind: this.opt('eventRemind') < 0 ? undefined : this.opt('eventRemind') } })
   }
   saveEvent(e: CalendarEvent) {
     this.change({ events: [...this.data.events.filter(x => x.id !== e.id), e] })

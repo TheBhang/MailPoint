@@ -84,7 +84,7 @@ describe('Skutečná pošta', () => {
   })
   it('odpověď pošle HTML, citaci a podpis', async () => {
     const s = new Store(), f = fake(); s.clean = h => h; await s.connect(f.backend); await idle(s)
-    await s.updateAccount('a', { signature: 'Eva <3' })
+    s.change({ signatures: [{ id: 's', name: 'S', html: '<div>Eva &lt;3</div>' }] }); s.setSignature('a', 'new', 's')
     s.respond('reply', s.message('1')!, 'Díky'); await vi.waitFor(() => expect(s.ui.composeId).toBeTruthy())
     s.send(s.ui.composeId!); await vi.waitFor(() => expect(f.of('mail.send')).toHaveLength(1))
     const m = f.of('mail.send')[0]

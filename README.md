@@ -24,6 +24,13 @@ Více → Motiv a barvy. Každý motiv má jiné rozložení i ovládání a pam
 
 ⌘K nebo Ctrl+K otevře ve všech motivech seznam všech příkazů.
 
+## Nastavení a podpisy
+
+⌘, nebo Více → Nastavení. Podpisů může být víc a každý účet si zvlášť vybírá podpis pro nové zprávy a pro odpovědi.
+
+- Odeslání jde vzít zpět (výchozí je 5 sekund) nebo naplánovat šipkou u tlačítka Odeslat. V naplánovaný čas musí MailPoint běžet, jinak zpráva odejde po dalším spuštění.
+- Záloha nastavení neobsahuje zprávy ani hesla.
+
 ## Přechod z eM Clientu
 
 Pošta zůstává na serveru, takže se po přidání účtu stáhne sama. Oba programy mohou běžet vedle sebe.
@@ -40,7 +47,7 @@ Aplikace není podepsaná vývojářským certifikátem. Na jiném počítači p
 
 - `npm test`
 - `MP_PYTHON=/cesta/k/python scripts/test-mail.sh cargo test -p mailpoint-engine` (Python 3.11+ s `pymap` a `aiosmtpd`)
-- `scripts/app-test.js` běží uvnitř okna ladicího sestavení (`MP_TEST_JS`, `MP_TEST_DIR`, `MAILPOINT_PASSWORD`).
+- `scripts/app-test.js` běží uvnitř okna ladicího sestavení (`MP_TEST_JS`, `MP_TEST_DIR`, `MAILPOINT_PASSWORD`), stejně tak `scripts/settings-test.js`, který se pouští dvakrát po sobě.
 - `server/` je jen vývojová pomůcka ke zkoušení rozhraní v prohlížeči proti testovací poště.
 
 ## Co neumí

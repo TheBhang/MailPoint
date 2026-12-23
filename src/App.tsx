@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, CheckSquare, CircleUser, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Palette, Plus, Search, Settings, Tag, Terminal, TriangleAlert, X } from 'lucide-react'
-import { Accounts, Login, SettingsDialog, Welcome } from './Accounts'
+import { CalendarDays, CheckSquare, CircleUser, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Palette, Plus, Search, Settings, Signature, Tag, Terminal, TriangleAlert, X } from 'lucide-react'
+import { Login, Welcome } from './Accounts'
 import { Compose } from './Compose'
 import { MessageList, MoveDialog, Reader, Sidebar, Toolbar } from './Mail'
-import { Calendar, EventDialog, Labels, Rules, Tasks } from './Panels'
-import { Commands, LookDialog, StatusBar } from './Look'
+import { Calendar, EventDialog, Tasks } from './Panels'
+import { quietNow } from './core/options'
+import { Commands, StatusBar } from './Look'
+import { Settings as SettingsWindow } from './Settings'
 import { isPhone, look, Menu, Modal, prefs, store, useStore } from './ui'
 
 export function App() {
@@ -13,26 +15,28 @@ export function App() {
   const [width, setWidth] = useState(() => Number(localStorage.getItem('mailpoint.list')) || 310)
   const [height, setHeight] = useState(() => Number(localStorage.getItem('mailpoint.listHeight')) || 300)
   const style = look(), stacked = style === 'tech'
-  const search = useRef<HTMLInputElement>(null)
+  const search = useRef<HTMLInputElement>(null), minutes = s.opt('syncMinutes'), zoom = s.opt('zoom')
+  useEffect(() => { s.backend?.zoom?.(zoom) }, [zoom, s.backend])
   useEffect(() => { localStorage.setItem('mailpoint.list', String(width)); localStorage.setItem('mailpoint.listHeight', String(height)) }, [width, height])
-  useEffect(() => { const tick = () => { store.wake(); store.checkReminders() }; tick(); const t = setInterval(tick, 15_000); return () => clearInterval(t) }, [])
+  useEffect(() => { const tick = () => { store.wake(); store.checkReminders(); store.outbox() }; tick(); const t = setInterval(tick, 15_000); return () => clearInterval(t) }, [])
   useEffect(() => {
-    const t = setInterval(() => void store.sync(), 120_000), online = () => void store.sync()
+    const t = setInterval(() => void store.sync(), minutes * 60_000), online = () => void store.sync()
     let last = Date.now()
     const focus = () => { if (Date.now() - last > 30_000) { last = Date.now(); void store.sync() } }
     addEventListener('online', online); addEventListener('focus', focus)
     return () => { clearInterval(t); removeEventListener('online', online); removeEventListener('focus', focus) }
-  }, [])
+  }, [minutes])
   useEffect(() => {
-    const on = () => prefs.get('notify', 'on') === 'on'
-    store.announce = list => {
+    const on = () => prefs.get('notify', 'on') === 'on' && !quietNow({ quiet: store.opt('quiet'), quietFrom: store.opt('quietFrom'), quietTo: store.opt('quietTo') })
+    store.announce = all => {
+      const list = all.filter(m => !store.muted(m.accountId))
       if (!on() || document.hasFocus()) return
       if (list.length > 3) store.backend?.notify?.('MailPoint', `Nové zprávy: ${list.length}`)
-      else list.forEach(m => store.backend?.notify?.(m.fromName, m.subject || '(bez předmětu)'))
+      else list.forEach(m => store.backend?.notify?.(m.fromName, store.opt('notifySubject') ? m.subject || '(bez předmětu)' : 'Nová zpráva'))
     }
     store.remind = (title, text) => { store.toast(`${title} · ${text}`); if (on()) store.backend?.notify?.(title, text) }
   }, [])
-  const unread = s.live ? s.count('unread') : 0
+  const unread = s.live && s.opt('badge') ? s.count('unread') : 0
   useEffect(() => { s.backend?.badge?.(unread) }, [unread, s.backend])
   const compose = useMemo(() => <Compose key={ui.composeId} />, [ui.composeId])
   useEffect(() => {
@@ -42,10 +46,11 @@ export function App() {
       if (cmd && e.key === 'f') { e.preventDefault(); return search.current?.select() }
       if (cmd && e.key === 'p') { e.preventDefault(); return store.current && (store.backend ? store.backend.print() : window.print()) }
       if (cmd && e.key === 'k') { e.preventDefault(); return store.set({ dialog: store.ui.dialog === 'commands' ? undefined : 'commands' }) }
+      if (cmd && ['+', '=', '-', '0'].includes(e.key)) { e.preventDefault(); return store.setOpt('zoom', e.key === '0' ? 100 : Math.min(150, Math.max(80, store.opt('zoom') + (e.key === '-' ? -10 : 10)))) }
       if (cmd && e.key === ',') { e.preventDefault(); return store.set({ dialog: 'settings' }) }
       if (el.closest('input,textarea,select,[contenteditable],[role=dialog],[role=menu]')) return
       if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); return store.undo() }
-      if (e.metaKey || e.ctrlKey || e.altKey || store.ui.section !== 'mail') return
+      if (e.metaKey || e.ctrlKey || e.altKey || store.ui.section !== 'mail' || !store.opt('hotkeys') && /^[a-z/]$/.test(e.key)) return
       const m = store.current, ids = store.ui.selection
       const run: Record<string, () => void> = {
         ArrowDown: () => store.step(1), ArrowUp: () => store.step(-1), j: () => store.step(1), k: () => store.step(-1), Escape: () => look() === 'focus' && store.set({ selection: [] }), '/': () => search.current?.focus(), n: () => store.newDraft(),
@@ -81,7 +86,7 @@ export function App() {
       <div className="left"><Sidebar done={() => { setDrawer(false); if (store.ui.section !== 'mail') store.set({ section: 'mail' }) }} />
         <div className="tabs">{tab('mail', 'Pošta', <Mail size={18} />)}{tab('calendar', 'Kalendář', <CalendarDays size={18} />)}{tab('tasks', 'Úkoly', <CheckSquare size={18} />)}
           <Menu title="Více" items={[
-            { label: 'Účty', icon: <CircleUser size={14} />, run: () => s.set({ dialog: 'accounts' }) },
+            { label: 'Účty', icon: <CircleUser size={14} />, run: () => s.set({ dialog: 'accounts' }) }, { label: 'Podpisy', icon: <Signature size={14} />, run: () => s.set({ dialog: 'signatures' }) },
             { label: 'Pravidla', icon: <ListChecks size={14} />, run: () => s.set({ dialog: 'rules' }) }, { label: 'Štítky', icon: <Tag size={14} />, run: () => s.set({ dialog: 'labels' }) },
             { label: 'Motiv a barvy', icon: <Palette size={14} />, run: () => s.set({ dialog: 'look' }) }, { label: 'Všechny příkazy', icon: <Terminal size={14} />, run: () => s.set({ dialog: 'commands' }) },
             { label: 'Nastavení', icon: <Settings size={14} />, run: () => s.set({ dialog: 'settings' }) }]}><MoreHorizontal size={18} /></Menu></div></div>
@@ -93,7 +98,7 @@ export function App() {
     {ui.section === 'mail' && !ui.composeId && !s.current && <button className="fab" aria-label="Nová zpráva" onClick={() => s.newDraft()}><Plus size={24} /></button>}
     {compose}
     {ui.event && <EventDialog key={ui.event.id} event={ui.event} />}
-    {ui.dialog === 'rules' && <Rules />}{ui.dialog === 'labels' && <Labels />}{ui.dialog === 'accounts' && <Accounts />}{ui.dialog === 'settings' && <SettingsDialog />}{ui.dialog === 'look' && <LookDialog />}{ui.dialog === 'commands' && <Commands />}{ui.moving && <MoveDialog ids={ui.moving} />}
+    {ui.dialog === 'commands' ? <Commands /> : ui.dialog && <SettingsWindow page={ui.dialog} />}{ui.moving && <MoveDialog ids={ui.moving} />}
     {ui.ask && <Modal title={ui.ask.title} close={() => s.set({ ask: undefined })}><p>{ui.ask.text}</p>
       <footer><button className="btn" data-focus onClick={() => s.set({ ask: undefined })}>Zrušit</button><button className="btn danger" onClick={() => { const run = ui.ask!.run; s.set({ ask: undefined }); run() }}>{ui.ask.label}</button></footer></Modal>}
     <div className="toastbox" aria-live="polite">{ui.toast && <div className="toast">{ui.toast}{ui.undo && <button onClick={() => s.undo()}>Zpět</button>}{ui.action && <button onClick={() => ui.action!.run()}>{ui.action.label}</button>}</div>}</div>

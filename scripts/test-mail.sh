@@ -3,7 +3,7 @@
 # Vyžaduje Python 3.11+ s balíčky pymap a aiosmtpd; cestu k němu zadej v MP_PYTHON.
 PY="${MP_PYTHON:-python3}"
 export MP_TEST_IMAP="${MP_TEST_IMAP:-11143}" MP_TEST_SMTP="${MP_TEST_SMTP:-11025}"
-"$PY" -c 'import sys; from pymap.main import main; main()' --host 127.0.0.1 --port "$MP_TEST_IMAP" --no-tls dict >"${TMPDIR:-/tmp}/mp-imap.log" 2>&1 & A=$!
+"$PY" -c 'import socket; socket.getfqdn = lambda *a: "localhost"; from pymap.main import main; main()' --host 127.0.0.1 --port "$MP_TEST_IMAP" --no-tls dict >"${TMPDIR:-/tmp}/mp-imap.log" 2>&1 & A=$!
 # Jméno serveru je dané předem: jeho zjišťování trvá na některých počítačích i půl minuty.
 "$PY" -c 'import sys, threading
 from aiosmtpd.controller import Controller

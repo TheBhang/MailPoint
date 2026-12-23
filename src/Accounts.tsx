@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Pencil, Palette, Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { webBackend } from './core/backend'
 import type { Account } from './core/types'
-import { Modal, prefs, useStore } from './ui'
+import { useStore } from './ui'
 
 const say = (e: unknown) => e instanceof Error ? e.message : String(e)
 const COLORS = ['#e2604f', '#4c8df6', '#3fae6a', '#9b6bf2', '#f2b632', '#2bb3a3', '#e5679a']
@@ -81,19 +81,19 @@ export function Welcome() {
 }
 
 export function Accounts() {
-  const s = useStore(), close = () => s.set({ dialog: undefined })
+  const s = useStore()
   const [adding, setAdding] = useState(!s.live), [removing, setRemoving] = useState<string>(), [editing, setEditing] = useState<string>()
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
-  if (!s.backend) return <Modal title="Účty" close={close}><p>Skutečné účty jde přidat v aplikaci MailPoint. Tady běží jen ukázka.</p></Modal>
-  return <Modal title="Účty" close={close}>
+  if (!s.backend) return <p>Skutečné účty jde přidat v aplikaci MailPoint. Tady běží jen ukázka.</p>
+  return <>
     {s.ui.problems.map(p => <p className="error" key={p}>{p}</p>)}
     {s.live && s.data.accounts.map(a => editing === a.id ? <EditAccount key={a.id} account={a} done={() => setEditing(undefined)} /> : <div className="line" key={a.id}><span className="dot" style={{ background: a.color }} /><span className="grow"><strong>{a.name}</strong><br /><span className="dim">{a.address}</span></span>
       {removing === a.id ? <button className="btn danger" disabled={busy} onClick={async () => { setBusy(true); try { await s.removeAccount(a.id) } catch (e) { setError(say(e)) } setBusy(false); setRemoving(undefined) }}>Opravdu odebrat</button>
-        : <><button className="icon" title="Upravit účet a podpis" aria-label={`Upravit účet ${a.address}`} onClick={() => setEditing(a.id)}><Pencil size={15} /></button><button className="icon" title="Odebrat účet" aria-label={`Odebrat účet ${a.address}`} onClick={() => setRemoving(a.id)}><Trash2 size={16} /></button></>}</div>)}
+        : <><button className="icon" title="Upravit účet" aria-label={`Upravit účet ${a.address}`} onClick={() => setEditing(a.id)}><Pencil size={15} /></button><button className="icon" title="Odebrat účet" aria-label={`Odebrat účet ${a.address}`} onClick={() => setRemoving(a.id)}><Trash2 size={16} /></button></>}</div>)}
     {removing && <p className="dim">Účet se odebere jen z MailPointu. Pošta na serveru zůstane.</p>}
     {error && <p className="error" role="alert">{error}</p>}
-    {adding ? <AddAccount done={close} /> : <footer><button className="btn primary" onClick={() => setAdding(true)}>Přidat účet</button></footer>}
-  </Modal>
+    {adding ? <AddAccount done={() => setAdding(false)} /> : <footer><button className="btn primary" onClick={() => setAdding(true)}>Přidat účet</button></footer>}
+  </>
 }
 
 export function Login() {
@@ -112,26 +112,15 @@ function EditAccount({ account, done }: { account: Account; done: () => void }) 
     e.preventDefault(); setBusy(true); setError('')
     try {
       if (password) await s.backend!.call('accounts.password', { id: a.id, password })
-      await s.updateAccount(a.id, { name: a.name.trim() || account.name, fullName: a.fullName?.trim(), color: a.color, signature: a.signature ?? '' })
+      await s.updateAccount(a.id, { name: a.name.trim() || account.name, fullName: a.fullName?.trim(), color: a.color })
       if (password) void s.sync(true)
       done()
     } catch (x) { setError(say(x)); setBusy(false) }
   }}><strong>{a.address}</strong>
     <label>Název<span className="line"><input value={a.name} onChange={e => set({ ...a, name: e.target.value })} /><input type="color" aria-label="Barva účtu" value={a.color} onChange={e => set({ ...a, color: e.target.value })} /></span></label>
     <label>Tvoje jméno<input value={a.fullName ?? ''} onChange={e => set({ ...a, fullName: e.target.value })} /></label>
-    <label>Podpis<textarea rows={4} value={a.signature ?? ''} onChange={e => set({ ...a, signature: e.target.value })} placeholder={'Jan Novák\ntel. 000 000 000'} /></label>
+    <div className="line"><button type="button" className="btn small" onClick={() => s.set({ dialog: 'signatures' })}>Podpisy účtu…</button></div>
     {!a.clientId && <label>Nové heslo<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Jen když se změnilo" autoComplete="off" /></label>}
     {error && <p className="error" role="alert">{error}</p>}
     <footer><button type="button" className="btn" onClick={done}>Zrušit</button><button className="btn primary" disabled={busy}>{busy && password ? 'Ověřuji heslo…' : 'Uložit'}</button></footer></form>
-}
-
-export function SettingsDialog() {
-  const s = useStore(), trusted = prefs.get('trusted').split('\n').filter(Boolean)
-  return <Modal title="Nastavení" close={() => s.set({ dialog: undefined })}>
-    <button className="btn" onClick={() => s.set({ dialog: 'look' })}><Palette size={15} />Motiv a barvy…</button>
-    <label className="inline"><input type="checkbox" checked={prefs.get('notify', 'on') === 'on'} onChange={e => prefs.set('notify', e.target.checked ? 'on' : 'off')} />Upozorňovat na novou poštu, události a úkoly</label>
-    {trusted.length > 0 && <div><p className="dim">Obrázky z internetu se vždy zobrazí u:</p>{trusted.map(t => <div className="line" key={t}><span className="grow">{t}</span><button className="icon" aria-label={`Odebrat ${t}`} onClick={() => prefs.set('trusted', trusted.filter(x => x !== t).join('\n'))}><Trash2 size={15} /></button></div>)}</div>}
-    <details><summary>Klávesové zkratky</summary><p className="dim">⌘/Ctrl+N nová zpráva · R odpovědět · A všem · F přeposlat · E archivovat · M přesunout · Delete smazat · / hledat · šipky nebo J a K pohyb v seznamu · ⌘/Ctrl+K všechny příkazy · ⌘/Ctrl+Z zpět</p></details>
-    {!s.live && <footer><button className="btn danger" onClick={() => s.set({ dialog: undefined, ask: { title: 'Obnovit ukázková data?', text: 'Všechny úpravy, koncepty, úkoly a události v této ukázce se smažou.', label: 'Obnovit', run: () => s.reset() } })}>Obnovit ukázková data…</button></footer>}
-  </Modal>
 }

@@ -1,4 +1,4 @@
-import type { Message } from './types'
+import type { Message, Template } from './types'
 
 /**
  * Pomocník zatím není napojený na AI. Běží místně podle jednoduchých pravidel
@@ -12,9 +12,12 @@ export function summarize(m: Message): string[] {
   return sentences.map((s, i) => ({ s, i })).sort((a, b) => score(b.s) - score(a.s) || a.i - b.i)
     .slice(0, 3).sort((a, b) => a.i - b.i).map(x => x.s)
 }
-/** S vlastním podpisem účtu se rozloučení nepřidává. */
-export const REPLIES = (name: string, signed = false) => [
-  { title: 'Potvrdit', text: `Dobrý den,\n\nděkuji za zprávu, potvrzuji.${signed ? "" : `\n\nS pozdravem\n${name}`}` },
-  { title: 'Ozvu se později', text: `Dobrý den,\n\nděkuji za zprávu. Podívám se na to a ozvu se.${signed ? "" : `\n\nS pozdravem\n${name}`}` },
-  { title: 'Odmítnout', text: `Dobrý den,\n\nděkuji za zprávu, tentokrát to bohužel nevyjde.${signed ? "" : `\n\nS pozdravem\n${name}`}` },
+/** Výchozí šablony, dokud si je uživatel neupraví. */
+export const TEMPLATES: Template[] = [
+  { id: 't-potvrdit', title: 'Potvrdit', text: 'Dobrý den,\n\nděkuji za zprávu, potvrzuji.\n\n{podpis}' },
+  { id: 't-pozdeji', title: 'Ozvu se později', text: 'Dobrý den,\n\nděkuji za zprávu. Podívám se na to a ozvu se.\n\n{podpis}' },
+  { id: 't-odmitnout', title: 'Odmítnout', text: 'Dobrý den,\n\nděkuji za zprávu, tentokrát to bohužel nevyjde.\n\n{podpis}' },
 ]
+/** {podpis} se vyplní jen tam, kde účet nemá vlastní podpis. */
+export const fillTemplate = (text: string, x: { me: string; to: string; signed: boolean }) =>
+  text.replace(/\{podpis\}/gi, x.signed ? '' : `S pozdravem\n${x.me}`).replace(/\{jméno\}/gi, x.to).replace(/\{datum\}/gi, new Date().toLocaleDateString('cs-CZ')).trimEnd()

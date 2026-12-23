@@ -9,7 +9,7 @@ export function Calendar() {
   const s = useStore()
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
   const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1))
-  const lead = (month.getDay() + 6) % 7
+  const sunday = s.opt('sunday'), lead = (month.getDay() + (sunday ? 0 : 6)) % 7, names = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne']
   const days = Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - lead + i))
   const file = useRef<HTMLInputElement>(null)
   const load = async (f?: File) => {
@@ -26,7 +26,7 @@ export function Calendar() {
     <button className="icon" aria-label="Další měsíc" onClick={() => shift(1)}><ChevronRight size={18} /></button>
     <button className="btn" title="Načíst kalendář ze souboru .ics" onClick={() => file.current?.click()}><Upload size={14} />Importovat</button><input ref={file} type="file" accept=".ics,text/calendar" hidden onChange={e => { void load(e.target.files?.[0]); e.target.value = '' }} />
     <button className="btn primary" onClick={() => s.newEvent()}><Plus size={14} />Událost</button></header>
-    <div className="week">{['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne'].map(d => <span key={d}>{d}</span>)}</div>
+    <div className="week">{(sunday ? ['Ne', ...names.slice(0, 6)] : names).map(d => <span key={d}>{d}</span>)}</div>
     <div className="month">{days.map(d => <div key={+d} className={`day${d.getMonth() !== month.getMonth() ? ' other' : ''}${dayKey(+d) === dayKey(Date.now()) ? ' today' : ''}`}>
       <button className="num" aria-label={`Přidat událost ${d.toLocaleDateString('cs-CZ')}`} onClick={() => s.newEvent(+d)}>{d.getDate()}</button>
       {all.filter(e => e.start < endOf(d) && (e.end > +d || e.start >= +d)).map(e => <button key={`${e.id}${e.start}`} className="event" style={{ borderColor: e.color }} title={e.title} onClick={() => s.set({ event: s.data.events.find(x => x.id === e.id) })}>{!e.allDay && <span>{time(e.start)}</span>} {e.repeat && <Repeat size={10} />} {e.title}</button>)}
@@ -73,7 +73,7 @@ export function Tasks() {
 export function Rules() {
   const s = useStore()
   const put = (id: string, p: Partial<Rule>) => s.change({ rules: s.data.rules.map(r => r.id === id ? { ...r, ...p } : r) })
-  return <Modal title="Pravidla" wide close={() => s.set({ dialog: undefined })}>
+  return <>
     <p className="dim">Pravidla se použijí na každou nově přijatou zprávu, když je MailPoint spuštěný.</p>
     {s.data.rules.map(r => <fieldset key={r.id}>
       <div className="line"><input type="checkbox" aria-label="Zapnuto" checked={r.enabled} onChange={e => put(r.id, { enabled: e.target.checked })} /><input aria-label="Název pravidla" value={r.name} onChange={e => put(r.id, { name: e.target.value })} />
@@ -85,15 +85,15 @@ export function Rules() {
     </fieldset>)}
     <footer><button className="btn" onClick={() => s.change({ rules: [...s.data.rules, { id: uid(), name: 'Nové pravidlo', enabled: true, field: 'sender', contains: '', markRead: false, flag: false }] })}><Plus size={14} />Přidat pravidlo</button>
       <button className="btn primary" onClick={() => s.applyRulesToInbox()}>Použít na doručené</button></footer>
-  </Modal>
+  </>
 }
 
 export function Labels() {
   const s = useStore()
-  return <Modal title="Štítky" close={() => s.set({ dialog: undefined })}>
+  return <>
     {s.data.labels.map(l => <div className="line" key={l.id}><input type="color" aria-label={`Barva ${l.name}`} value={l.color} onChange={e => s.change({ labels: s.data.labels.map(x => x.id === l.id ? { ...x, color: e.target.value } : x) })} />
       <input aria-label="Název štítku" value={l.name} onChange={e => s.change({ labels: s.data.labels.map(x => x.id === l.id ? { ...x, name: e.target.value } : x) })} />
       <button className="icon" aria-label={`Smazat štítek ${l.name}`} onClick={() => s.deleteLabel(l.id)}><Trash2 size={16} /></button></div>)}
     <footer><button className="btn" onClick={() => s.change({ labels: [...s.data.labels, { id: uid(), name: 'Nový štítek', color: '#2bb3a3' }] })}><Plus size={14} />Přidat štítek</button></footer>
-  </Modal>
+  </>
 }

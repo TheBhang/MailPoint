@@ -1,9 +1,11 @@
 import { defineConfig } from 'vitest/config'
+import pkg from './package.json'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
+  define: { __VERSION__: JSON.stringify(pkg.version) },
   // macOS 11 a novější (Intel Macy), WebView2 na Windows
   build: { target: ['safari14', 'chrome105'] },
   test: { include: ['src/**/*.test.ts'] },

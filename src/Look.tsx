@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { FOLDERS, type Role } from './core/types'
 import { colorsOf, derive, lookInfo, LOOKS, PALETTES, type Colors, type Look, type Mode } from './core/theme'
+import { PAGES } from './Settings'
 import { getAppearance, isDark, isPhone, Modal, setAppearance, store, useStore } from './ui'
 
 const setLook = (look: Look) => setAppearance({ ...getAppearance(), look })
@@ -20,11 +21,11 @@ function Preview({ look }: { look: Look }) {
   </svg>
 }
 
-export function LookDialog() {
-  const s = useStore(), a = getAppearance(), c = colorsOf(a), info = lookInfo(a.look)
+export function LookPage() {
+  const a = getAppearance(), c = colorsOf(a), info = lookInfo(a.look)
   const same = (p: { acc: string; tint: string }) => p.acc === c.acc && p.tint === c.tint
   const modes: [Mode, string][] = [['light', 'Světlý'], ['dark', 'Tmavý'], ['auto', 'Podle systému']]
-  return <Modal title="Motiv a barvy" wide clear close={() => s.set({ dialog: undefined })}>
+  return <>
     <div className="looks" role="radiogroup" aria-label="Motiv">{LOOKS.map(l => <button key={l.id} role="radio" aria-checked={l.id === a.look} className={l.id === a.look ? 'on' : ''} onClick={() => setLook(l.id)}>
       <Preview look={l.id} /><strong>{l.name}</strong><span className="dim">{l.text}</span></button>)}</div>
     {isPhone() && <p className="dim">V úzkém okně se mění jen barvy. Rozložení motivu uvidíš po rozšíření okna.</p>}
@@ -34,8 +35,8 @@ export function LookDialog() {
     <div className="line"><label className="inline"><input type="color" value={c.acc} onChange={e => setColors({ acc: e.target.value })} />Hlavní barva</label>
       <label className="inline"><input type="color" value={c.tint} onChange={e => setColors({ tint: e.target.value })} />Nádech pozadí</label></div>
     <p className="dim">Každý motiv si pamatuje vlastní barvy. Odstín textu se upraví sám, aby zůstal čitelný.</p>
-    <footer><button className="btn" onClick={() => { const { [a.look]: _, ...colors } = a.colors; setAppearance({ ...a, colors }) }}><RotateCcw size={14} />Původní barvy</button><button className="btn primary" onClick={() => s.set({ dialog: undefined })}>Hotovo</button></footer>
-  </Modal>
+    <footer><button className="btn" onClick={() => { const { [a.look]: _, ...colors } = a.colors; setAppearance({ ...a, colors }) }}><RotateCcw size={14} />Původní barvy</button></footer>
+  </>
 }
 
 const fold = (x: string) => x.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -52,8 +53,8 @@ function commands(): Command[] {
     { name: 'Přejít: Kalendář', run: () => s.set({ section: 'calendar' }) }, { name: 'Přejít: Úkoly', run: () => s.set({ section: 'tasks' }) },
     ...s.data.accounts.flatMap(a => [...(Object.keys(FOLDERS) as Role[]).map(f => [f as string, FOLDERS[f]]), ...(s.data.folders ?? []).filter(f => f.accountId === a.id && f.key.startsWith('x:')).map(f => [f.key, f.title])]
       .map(([key, title]) => ({ name: `Přejít: ${a.name} / ${title}`, run: () => s.set({ ...mail, view: `folder:${a.id}:${key}` }) }))),
-    ...LOOKS.map(l => ({ name: `Motiv: ${l.name}`, run: () => setLook(l.id) })), { name: 'Motiv a barvy…', run: () => s.set({ dialog: 'look' }) },
-    { name: 'Účty…', run: () => s.set({ dialog: 'accounts' }) }, { name: 'Pravidla…', run: () => s.set({ dialog: 'rules' }) }, { name: 'Štítky…', run: () => s.set({ dialog: 'labels' }) }, { name: 'Nastavení…', key: '⌘,', run: () => s.set({ dialog: 'settings' }) },
+    ...LOOKS.map(l => ({ name: `Motiv: ${l.name}`, run: () => setLook(l.id) })),
+...PAGES.map(([id, name]) => ({ name: `Nastavení: ${name}`, key: id === 'settings' ? '⌘,' : undefined, run: () => s.set({ dialog: id }) })),
   ]
 }
 /** Všechny příkazy na jednom místě: ⌘K nebo Ctrl+K. */
