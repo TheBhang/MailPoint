@@ -138,4 +138,4 @@ export function download(name: string, text: string, type: string) {
 }
 
 /** Znak MailPointu v barvě okolního textu. */
-export const Mark = ({ size = 20 }) => <svg width={size} height={size} viewBox="222 232 580 580" aria-hidden="true"><path d="M322 280H702A68 68 0 0 1 770 348V584A68 68 0 0 1 702 652H610L512 764 414 652H322A68 68 0 0 1 254 584V348A68 68 0 0 1 322 280ZM270 308 512 506 754 308" fill="none" stroke="currentColor" strokeWidth="58" strokeLinejoin="round" /></svg>
+export const Mark = ({ size = 20 }) => <svg width={size} height={size} viewBox="202 202 620 620" aria-hidden="true"><path d="M366 302H658A130 130 0 0 1 788 432V592A130 130 0 0 1 658 722H366A130 130 0 0 1 236 592V432A130 130 0 0 1 366 302ZM262 354 512 550 762 354" fill="none" stroke="currentColor" strokeWidth="58" strokeLinejoin="round" strokeLinecap="round" /></svg>
