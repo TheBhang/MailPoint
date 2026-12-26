@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Archive, ArrowLeft, CalendarPlus, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Hourglass, Inbox, Printer, UserPlus,
+  Archive, ArrowLeft, CalendarCheck, CalendarPlus, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Hourglass, Inbox, Printer, UserPlus,
   ListChecks, Mail as MailIcon, MailOpen, MailX, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, ListTree, Star, Tag, Trash2, X, Zap,
 } from 'lucide-react'
 import { summarize } from './core/assistant'
+import { occurrences, parseInvite, type Answer } from './core/calendar'
 import { bare } from './core/contacts'
 import { ROWS } from './core/options'
 import { fmtDateTime, parseView } from './core/store'
@@ -338,8 +339,6 @@ export function Reader() {
   const thread = m.thread ? s.data.messages.filter(x => x.thread === m.thread && x.accountId === m.accountId && x.folder !== 'trash').sort((a, b) => a.date - b.date) : []
   const trusted = prefs.get('trusted').split('\n'), show = images === m.id || (s.opt('images') === 'always' || trusted.includes(m.fromAddress.toLowerCase())) && m.folder !== 'spam'
   const watch = s.watchOf(m), invite = m.attachments.findIndex(a => /\.ics$/i.test(a.name)), gone = s.data.options?.find(o => o.id === `off:${m.fromAddress.toLowerCase()}`)?.value as number | undefined
-  const accept = () => s.live ? void s.backend!.call<{ data: string }>('mail.attachment', { id: m.id, index: m.attachments[invite].index ?? invite })
-    .then(f => s.toast(s.importInvite(new TextDecoder().decode(Uint8Array.from(atob(f.data), c => c.charCodeAt(0)))), undefined, { label: 'Kalendář', run: () => s.set({ section: 'calendar' }) }), e => s.toast(String(e.message ?? e))) : s.toast('Ukázková příloha nemá obsah.')
   const serverDraft = m.folder.startsWith('x:') && s.folderTitle(m.accountId, m.folder) === 'Koncepty na serveru'
   return <main className="reader" aria-label="Zpráva">
     {style === 'focus' && <FocusBar />}{style === 'clean' && <Actions />}
@@ -374,7 +373,7 @@ export function Reader() {
       {(loaded?.error || loaded?.note) && <p className="error">{loaded.error ?? loaded.note}</p>}
       {watch && <p className="remote watch"><Hourglass size={14} />{watch.due ? `Do ${new Date(watch.until).toLocaleDateString('cs-CZ')} nepřišla odpověď.` : `Čekáš na odpověď. Připomenutí přijde ${new Date(watch.until).toLocaleDateString('cs-CZ')}.`}
         <button className="btn small" onClick={() => s.respond('reply', m, 'Dobrý den,\n\njen se připomínám se zprávou níže. Budu rád za odpověď.')}>Napsat připomenutí</button><button className="btn small" onClick={() => s.unwatch(watch.id)}>Už nehlídat</button></p>}
-      {invite >= 0 && <p className="remote"><CalendarPlus size={14} />Zpráva obsahuje pozvánku.<button className="btn small" onClick={accept}>Přidat do kalendáře</button></p>}
+      {invite >= 0 && (s.live ? <InviteBox key={m.id} m={m} index={m.attachments[invite].index ?? invite} ready={!!loaded} /> : <p className="remote"><CalendarPlus size={14} />Zpráva obsahuje pozvánku.</p>)}
       {serverDraft && <p className="remote">Tohle je rozepsaná zpráva z jiného programu.<button className="btn small" onClick={() => s.newDraft({ accountId: m.accountId, to: m.to, cc: m.cc, subject: m.subject, body: loaded?.text ?? m.body })}>Pokračovat v psaní</button></p>}
       {html ? <>{!show && /(src|background)\s*=\s*["']?\s*(https?:)?\/\/|url\(\s*["']?(https?:)?\/\//i.test(html) && <p className="remote">Obrázky z internetu jsou skryté.<button className="btn small" onClick={() => setImages(m.id)}>Zobrazit</button>
         {m.folder !== 'spam' && <button className="btn small" onClick={() => prefs.set('trusted', [...trusted, m.fromAddress.toLowerCase()].filter(Boolean).join('\n'))}>Vždy od odesílatele</button>}</p>}
@@ -383,4 +382,29 @@ export function Reader() {
     </div>
     {snooze && <SnoozeDialog ids={ids} close={() => setSnooze(false)} />}
   </main>
+}
+
+const ANSWERS: [Answer, string, string][] = [['ACCEPTED', 'Přijmout', 'přijal(a) pozvánku'], ['TENTATIVE', 'Možná', 'možná přijde'], ['DECLINED', 'Odmítnout', 'odmítl(a) pozvánku']]
+/** Pozvánka ve zprávě: kdy a kde, a odpověď pořadateli. */
+function InviteBox({ m, index, ready }: { m: Message; index: number; ready: boolean }) {
+  const s = useStore(), [text, setText] = useState<string>(), [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!ready) return
+    let on = true
+    s.backend!.call<{ data: string }>('mail.attachment', { id: m.id, index }).then(f => on && setText(new TextDecoder().decode(Uint8Array.from(atob(f.data), c => c.charCodeAt(0)))), () => {})
+    return () => { on = false }
+  }, [ready])
+  const i = useMemo(() => text === undefined ? undefined : parseInvite(text), [text])
+  if (!i || !text) return null
+  const show = { label: 'Kalendář', run: () => s.set({ section: 'calendar' }) }, e = i.event, me = s.invited(m, i), answer = s.answerOf(i.uid), mine = m.folder === 'sent' || i.organizer?.address === me?.address.toLowerCase()
+  if (i.method === 'REPLY') { const p = i.people[0], a = ANSWERS.find(x => x[0] === p?.status); return p && a ? <p className="remote"><CalendarCheck size={14} /><span><strong>{p.name}</strong> {a[2]}: {i.title}</span></p> : null }
+  const reply = (a: Answer) => { setBusy(true); s.answerInvite(m, text, a).then(t => s.toast(t, undefined, a === 'DECLINED' ? undefined : show), x => s.toast(String(x.message ?? x))).finally(() => setBusy(false)) }
+  const when = e && (e.allDay ? new Date(e.start).toLocaleDateString('cs-CZ') : `${fmtDateTime(e.start)} – ${new Date(e.end).toDateString() === new Date(e.start).toDateString() ? new Date(e.end).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) : fmtDateTime(e.end)}`)
+  const have = s.data.events.some(x => x.uid === i.uid || x.id === `ics:${i.uid}`), clash = e && !e.allDay && i.method !== 'CANCEL' ? occurrences(s.data.events, e.start, e.end).find(x => !x.allDay && x.uid !== i.uid && x.end > e.start && x.start < e.end) : undefined
+  return <div className="remote invite"><CalendarPlus size={18} /><div className="grow"><strong>{i.title}</strong>
+    <div className="dim">{i.method === 'CANCEL' ? 'Schůzka je zrušená.' : [when ?? 'Neobvyklé opakování, do kalendáře se nevejde.', e?.repeat && 'opakuje se', e?.place].filter(Boolean).join(' · ')}</div>
+    {clash && <div className="dim">Ve stejnou dobu máš: {clash.title}</div>}
+    <div className="line">{i.method === 'CANCEL' ? have && <button className="btn small" onClick={() => s.toast(s.importInvite(text))}>Odebrat z kalendáře</button>
+      : i.method === 'REQUEST' && i.organizer && !mine ? ANSWERS.map(([a, t]) => <button key={a} className={`btn small${answer === a ? ' on' : ''}`} aria-pressed={answer === a} disabled={busy} title={`${t} a odpovědět na ${i.organizer!.address}`} onClick={() => reply(a)}>{answer === a && <Check size={14} />}{t}</button>) : null}
+      {i.method !== 'CANCEL' && e && !have && <button className="btn small" title="Pořadatel nedostane odpověď" onClick={() => s.toast(s.importInvite(text), undefined, show)}>Jen přidat do kalendáře</button>}</div></div></div>
 }

@@ -15,16 +15,18 @@ function AddressInput({ label, value, put, invalid, focus }: { label: string; va
   const s = useStore(), [open, setOpen] = useState(false), [at, setAt] = useState(0)
   const parts = value.split(/[,;]/), q = fold(parts[parts.length - 1].trim()), used = splitList(value).slice(0, -1).map(x => x.toLowerCase())
   const list = open && q.length > 0 ? s.book.filter(c => !used.includes(c.address) && fold(`${c.name} ${c.address}`).split(/[\s@.]+/).concat(c.address).some(w => w.startsWith(q)) && c.address !== q).slice(0, 6) : []
+  const teams = open && q.length > 0 ? s.groups.filter(g => fold(g).startsWith(q)).map(g => ({ g, all: s.members(g).filter(a => !used.includes(a)) })).filter(x => x.all.length).slice(0, 3) : []
+  const options = [...teams.map(t => ({ key: `g:${t.g}`, name: t.g, note: `skupina, lidí: ${t.all.length}`, value: t.all.join(', ') })), ...list.map(c => ({ key: c.address, name: c.name || c.address, note: c.name && c.address, value: c.address }))].slice(0, 6)
   const pick = (a: string) => { put([...parts.slice(0, -1).map(x => x.trim()), a].join(', ') + ', '); setAt(0) }
-  return <label className="address">{label}<input autoFocus={focus} type="text" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={value} aria-invalid={invalid} role="combobox" aria-expanded={list.length > 0}
+  return <label className="address">{label}<input autoFocus={focus} type="text" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={value} aria-invalid={invalid} role="combobox" aria-expanded={options.length > 0}
     onChange={e => { put(e.target.value); setOpen(true); setAt(0) }} onBlur={() => { setOpen(false); if (/[,;]\s*$/.test(value)) put(value.replace(/[,;\s]+$/, '')) }}
     onKeyDown={e => {
-      if (!list.length) return
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setAt((at + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length) }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(list[at].address) }
+      if (!options.length) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setAt((at + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length) }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(options[at].value) }
       if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) }
     }} />
-    {list.length > 0 && <span className="suggest" role="listbox">{list.map((c, i) => <button type="button" key={c.address} role="option" aria-selected={i === at} className={i === at ? 'on' : ''} onMouseDown={e => { e.preventDefault(); pick(c.address) }}><strong>{c.name || c.address}</strong> {c.name && c.address}</button>)}</span>}</label>
+    {options.length > 0 && <span className="suggest" role="listbox">{options.map((c, i) => <button type="button" key={c.key} role="option" aria-selected={i === at} className={i === at ? 'on' : ''} onMouseDown={e => { e.preventDefault(); pick(c.value) }}><strong>{c.name}</strong> {c.note}</button>)}</span>}</label>
 }
 
 /** Text spravuje prohlížeč; Reactu se jen hlásí změny. */

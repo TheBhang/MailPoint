@@ -1,4 +1,5 @@
 //! Poštovní motor MailPointu. Rozhraní je jediná metoda `call`.
+mod dav;
 mod imap;
 mod oauth;
 mod spell;
@@ -59,6 +60,8 @@ struct Patch { ids: Vec<String>, unread: Option<bool>, flagged: Option<bool>, fo
 struct Outgoing {
     account_id: String, #[serde(default)] to: String, #[serde(default)] cc: String, #[serde(default)] bcc: String, subject: String, body: String, html: Option<String>,
     #[serde(default)] files: Vec<OutFile>, reply_to: Option<String>, forward_of: Option<String>,
+    /// Odpověď na pozvánku (iTIP).
+    #[serde(default)] calendar: Option<String>,
 }
 #[derive(Deserialize)]
 struct OutFile { name: String, data: String }
@@ -103,6 +106,7 @@ impl Engine {
             CREATE UNIQUE INDEX IF NOT EXISTS by_uid ON messages(account, role, uid);
             CREATE INDEX IF NOT EXISTS by_mid ON messages(account, message_id);
             CREATE TABLE IF NOT EXISTS contacts(address TEXT PRIMARY KEY, name TEXT, n INTEGER);
+            CREATE TABLE IF NOT EXISTS dav(id TEXT PRIMARY KEY, config TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL, json TEXT NOT NULL);")?;
         // Sloupec přibyl později; starší data zůstanou a u starších zpráv se hlavička dočte při otevření.
         if db.prepare("SELECT unsub FROM messages LIMIT 0").is_err() { db.execute_batch("ALTER TABLE messages ADD COLUMN unsub TEXT;")?; }
@@ -154,6 +158,15 @@ impl Engine {
                 let rows = q.query_map([], |r| Ok(json!({ "address": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)? })))?.collect::<Result<Vec<_>, _>>()?;
                 Ok(Value::Array(rows))
             }
+            // Kalendáře a kontakty na serveru
+            "dav.list" => Ok(serde_json::to_value(self.dav_sources()?)?),
+            "dav.add" => self.dav_add(serde_json::from_value(p["source"].clone())?, p["password"].as_str()).await,
+            "dav.remove" => { let id = text("id")?; self.db.lock().unwrap().execute("DELETE FROM dav WHERE id=?", [&id])?; self.vault.delete(&format!("dav-{id}")).ok(); Ok(Value::Null) }
+            "dav.collections" => self.dav(&text("id")?)?.collections().await,
+            "dav.changes" => self.dav(&text("id")?)?.changes(&text("href")?, &text("kind")?, &serde_json::from_value(p["known"].clone())?).await,
+            "dav.get" => self.dav(&text("id")?)?.get(&text("href")?).await,
+            "dav.put" => self.dav(&text("id")?)?.put(&text("href")?, &text("kind")?, text("data")?, p["etag"].as_str()).await,
+            "dav.delete" => self.dav(&text("id")?)?.delete(&text("href")?, &text("etag")?).await,
             "state.get" => self.state_get(),
             "state.put" => self.state_put(p["rev"].as_i64().context("Chybí verze")?, &p["state"]),
             "spell.check" => { let words: Vec<String> = serde_json::from_value(p["words"].clone())?; Ok(tokio::task::spawn_blocking(move || spell::check(&words)).await?) }
@@ -171,6 +184,31 @@ impl Engine {
     }
     fn account(&self, id: &str) -> Result<Account> { self.accounts()?.into_iter().find(|a| a.id == id).context("Účet nenalezen") }
     fn slot(&self, id: &str) -> Slot { self.slots.lock().unwrap().entry(id.into()).or_default().clone() }
+
+    fn dav_sources(&self) -> Result<Vec<dav::Source>> {
+        let db = self.db.lock().unwrap();
+        let mut q = db.prepare("SELECT config FROM dav ORDER BY rowid")?;
+        let l = q.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        l.iter().map(|c| Ok(serde_json::from_str(c)?)).collect()
+    }
+    fn dav(&self, id: &str) -> Result<dav::Dav> {
+        let s = self.dav_sources()?.into_iter().find(|s| s.id == id).context("Synchronizace nenalezena")?;
+        let pass = self.vault.get(&s.account.clone().unwrap_or(format!("dav-{id}")))?;
+        dav::Dav::new(&s, pass, self.allow_insecure_local)
+    }
+    /// Přidá server až po úspěšném přihlášení. Bez hesla použije to z poštovního účtu.
+    async fn dav_add(&self, mut s: dav::Source, password: Option<&str>) -> Result<Value> {
+        s.id = new_id();
+        let pass = match (password, &s.account) {
+            (Some(p), _) => { s.account = None; p.to_string() }
+            (None, Some(a)) => { let a = self.account(a)?; if a.client_id.is_some() { bail!("Účet Microsoft kalendář tímto způsobem nenabízí") } self.vault.get(&a.id)? }
+            _ => bail!("Chybí heslo"),
+        };
+        let collections = dav::Dav::new(&s, pass.clone(), self.allow_insecure_local)?.collections().await?;
+        if s.account.is_none() { self.vault.set(&format!("dav-{}", s.id), &pass)?; }
+        self.db.lock().unwrap().execute("INSERT INTO dav VALUES(?,?)", params![s.id, serde_json::to_string(&s)?])?;
+        Ok(json!({ "id": s.id, "collections": collections }))
+    }
 
     async fn secret(&self, a: &Account) -> Result<Secret> {
         let stored = self.vault.get(&a.id)?;
@@ -696,7 +734,10 @@ impl Engine {
         }
         let plain = SinglePart::plain(o.body);
         let body = match o.html {
-            None => MultiPart::mixed().singlepart(plain),
+            None => match o.calendar {
+                Some(ics) => MultiPart::mixed().multipart(MultiPart::alternative().singlepart(plain).singlepart(SinglePart::builder().header(ContentType::parse("text/calendar; method=REPLY; charset=UTF-8")?).body(ics))),
+                None => MultiPart::mixed().singlepart(plain),
+            },
             Some(html) => {
                 let (html, images) = extract_images(&html);
                 let mut related = MultiPart::related().singlepart(SinglePart::html(html));

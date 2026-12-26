@@ -1,10 +1,11 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Settings as Gear, SpellCheck, Signature as Sign, Tag, Trash2, Upload, X } from 'lucide-react'
+import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Settings as Gear, SpellCheck, Signature as Sign, Tag, Trash2, Upload, X, RefreshCw } from 'lucide-react'
 import { Accounts } from './Accounts'
 import { Editor } from './Compose'
 import { FONTS, OPTIONS, type Options } from './core/options'
 import type { Dialog } from './core/store'
+import { SyncPage } from './Sync'
 import { uid } from './core/types'
 import { LookPage } from './Look'
 import { Labels, Rules } from './Panels'
@@ -15,7 +16,7 @@ type Page = Exclude<Dialog, 'commands'>
 export const PAGES: [Page, string, typeof Gear, string?][] = [
   ['settings', 'Obecné', Gear], ['look', 'Motiv a barvy', Palette], ['accounts', 'Účty', CircleUser],
   ['read', 'Seznam a čtení', BookOpen, 'Pošta'], ['write', 'Psaní a odesílání', PenLine], ['signatures', 'Podpisy', Sign], ['templates', 'Šablony', FileText], ['words', 'Úpravy textu', SpellCheck], ['rules', 'Pravidla', ListChecks], ['labels', 'Štítky', Tag],
-  ['notify', 'Oznámení', Bell, 'Ostatní'], ['calendar', 'Kalendář', CalendarDays], ['keys', 'Klávesové zkratky', Keyboard], ['backup', 'Záloha nastavení', Archive], ['about', 'O aplikaci', Info],
+  ['notify', 'Oznámení', Bell, 'Ostatní'], ['calendar', 'Kalendář', CalendarDays], ['sync', 'Synchronizace', RefreshCw], ['keys', 'Klávesové zkratky', Keyboard], ['backup', 'Záloha nastavení', Archive], ['about', 'O aplikaci', Info],
 ]
 
 function Row({ name, note, children }: { name: string; note?: string; children: ReactNode }) {
@@ -166,10 +167,10 @@ function About() {
   const s = useStore()
   return <><div className="line"><img className="logo" src="/logo.svg" alt="" width="64" height="64" /><div><h2>MailPoint</h2><p className="dim">Verze {__VERSION__}</p></div></div>
     {s.live && <p>Účty: {s.data.accounts.length}, stažené zprávy: {s.data.messages.filter(m => m.folder !== 'drafts').length.toLocaleString('cs-CZ')}</p>}
-    <p className="dim">Pošta je uložená v tomto počítači a hesla jen v něm. MailPoint se spojuje jen s tvými poštovními servery, případně s přihlášením Microsoftu. Když povolíš obrázky z internetu, stáhnou se ze serverů odesílatele.</p>
+    <p className="dim">Pošta je uložená v tomto počítači a hesla jen v něm. MailPoint se spojuje jen s tvými poštovními servery, s kalendáři, které připojíš, a s GitHubem kvůli nové verzi. U účtů Microsoft i s jeho přihlášením. Když povolíš obrázky z internetu, stáhnou se ze serverů odesílatele.</p>
     <p className="dim">Český slovník pro Hunspell: Petr Kolář, Miroslav Pošta a další, licence GNU GPL 2.</p></>
 }
-const BODY: Record<Page, () => ReactNode> = { settings: General, look: LookPage, accounts: Accounts, read: Reading, write: Writing, signatures: Signatures, templates: Templates, words: Words, rules: Rules, labels: Labels, notify: Notices, calendar: CalendarPage, keys: KeysPage, backup: Backup, about: About }
+const BODY: Record<Page, () => ReactNode> = { settings: General, look: LookPage, accounts: Accounts, read: Reading, write: Writing, signatures: Signatures, templates: Templates, words: Words, rules: Rules, labels: Labels, notify: Notices, calendar: CalendarPage, sync: SyncPage, keys: KeysPage, backup: Backup, about: About }
 
 export function Settings({ page }: { page: Page }) {
   const s = useStore(), Body = BODY[page], close = () => s.set({ dialog: undefined }), name = PAGES.find(p => p[0] === page)![1]

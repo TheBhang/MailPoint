@@ -112,8 +112,8 @@ export function App() {
 function Overlays() {
   const s = useStore(), { ui } = s
   return <>
-    {ui.ask && <Modal title={ui.ask.title} close={() => s.set({ ask: undefined })}><p>{ui.ask.text}</p>
-      <footer><button className="btn" data-focus onClick={() => s.set({ ask: undefined })}>Zrušit</button><button className="btn danger" onClick={() => { const run = ui.ask!.run; s.set({ ask: undefined }); run() }}>{ui.ask.label}</button></footer></Modal>}
+    {ui.ask && <Modal title={ui.ask.title} close={() => { ui.ask!.cancel?.(); s.set({ ask: undefined }) }}><p>{ui.ask.text}</p>
+      <footer><button className="btn" data-focus onClick={() => { ui.ask!.cancel?.(); s.set({ ask: undefined }) }}>Zrušit</button><button className="btn danger" onClick={() => { const run = ui.ask!.run; s.set({ ask: undefined }); run() }}>{ui.ask.label}</button></footer></Modal>}
     <div className="toastbox" aria-live="polite">{ui.toast && <div className="toast">{ui.toast}{ui.undo && <button onClick={() => s.undo()}>Zpět</button>}{ui.action && <button onClick={() => ui.action!.run()}>{ui.action.label}</button>}</div>}</div>
   </>
 }

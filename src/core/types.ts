@@ -16,7 +16,7 @@ export interface Label { id: string; name: string; color: string }
 export interface Attachment { name: string; size: string; index?: number }
 export interface Contact { address: string; name: string }
 /** Uložený kontakt; adresy jsou malými písmeny. */
-export interface Person { id: string; name: string; emails: string[]; phone?: string; company?: string; note?: string }
+export interface Person { id: string; name: string; emails: string[]; phone?: string; company?: string; note?: string; groups?: string[]; uid?: string; cal?: string }
 /** Odeslaná zpráva, u které čekáme na odpověď. */
 export interface Watch { id: string; accountId: string; thread: string; subject: string; to: string; sent: number; until: number; due?: boolean }
 export interface Message {
@@ -37,24 +37,35 @@ export interface Message {
   /** Společný identifikátor konverzace. */
   thread?: string
 }
+export type RuleField = 'sender' | 'to' | 'subject' | 'body'
 export interface Rule {
   id: string; name: string; enabled: boolean
-  field: 'sender' | 'subject' | 'body'; contains: string
+  field: RuleField; contains: string
+  /** Výjimka: zprávy, na které se pravidlo nepoužije. */
+  notField?: RuleField; not?: string
   labelId?: string
   /** Role, nebo `<účet>|<složka>` u vlastní složky. */
   moveTo?: Folder; markRead: boolean; flag: boolean
 }
 export interface CalendarEvent {
   id: string; title: string; start: number; end: number; notes: string; color: string; messageId?: string
-  allDay?: boolean; repeat?: 'day' | 'week' | 'month' | 'year'; until?: number
+  allDay?: boolean; repeat?: 'day' | 'week' | 'month' | 'year'; until?: number; place?: string
+  /** Každý kolikátý den, týden…, dny v týdnu (0 je neděle), kolikátý takový den v měsíci, počet a vynechané výskyty. */
+  every?: number; days?: number[]; nth?: number; count?: number; skip?: number[]
+  /** Původní UID, čas nahrazeného výskytu a kalendář na serveru. */
+  uid?: string; at?: number; cal?: string
   /** Kolik minut předem upozornit. */
   remind?: number
 }
 export interface Task { id: string; title: string; due?: number; done: boolean; messageId?: string }
+/** Kalendář nebo adresář na serveru. */
+export interface Remote { id: string; dav: string; href: string; name: string; color?: string; kind: 'events' | 'people'; writable: boolean; on: boolean }
+/** Co z které položky na serveru vzniklo a jak to při posledním srovnání vypadalo. */
+export interface Link { id: string; remote: string; href: string; etag: string; items: Record<string, string> }
 export interface MailData {
   accounts: Account[]; messages: Message[]; labels: Label[]; rules: Rule[]
   events: CalendarEvent[]; tasks: Task[]; arrivals: number; folders?: FolderInfo[]
-  signatures?: Signature[]; templates?: Template[]; options?: Option[]; people?: Person[]; watches?: Watch[]
+  signatures?: Signature[]; templates?: Template[]; options?: Option[]; people?: Person[]; watches?: Watch[]; remotes?: Remote[]; links?: Link[]
 }
 /** all | unread | flagged | snoozed | waiting | folder:<účet>:<složka> | label:<id> */
 export type View = string
