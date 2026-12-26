@@ -18,7 +18,7 @@ describe('Kalendář', () => {
   it('načte .ics a složité opakování ohlásí', () => {
     const { events, skipped } = parseIcs(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:1', 'SUMMARY:Oběd\\, velmi', ' dlouhý', 'DTSTART;TZID="Europe/Prague":20261224T120000', 'DTEND;TZID=Europe/Prague:20261224T130000', 'BEGIN:VALARM', 'DESCRIPTION:ne', 'END:VALARM', 'END:VEVENT',
       'BEGIN:VEVENT', 'UID:2', 'SUMMARY:Svátek', 'DTSTART;VALUE=DATE:20261225', 'RRULE:FREQ=YEARLY', 'END:VEVENT', 'BEGIN:VEVENT', 'UID:3', 'DTSTART:20261224T120000Z', 'RRULE:FREQ=MONTHLY;BYDAY=2MO', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'))
-    expect(skipped).toBe(1); expect(events.map(e => [e.title, e.start, e.allDay, e.repeat])).toEqual([['Oběd, velmidlouhý', at(2026, 12, 24, 12), undefined, undefined], ['Svátek', at(2026, 12, 25, 0), true, 'year']])
+    expect(skipped).toBe(1); expect(events.map(e => [e.title, e.start, e.allDay, e.repeat])).toEqual([['Oběd, velmidlouhý', Date.UTC(2026, 11, 24, 11), undefined, undefined], ['Svátek', at(2026, 12, 25, 0), true, 'year']])
     expect(events[0].notes).toBe(''); expect(events[1].end - events[1].start).toBe(86_400_000)
   })
   it('připomene událost i úkol právě jednou', () => {
