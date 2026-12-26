@@ -168,7 +168,9 @@ function About() {
   return <><div className="line"><img className="logo" src="/logo.svg" alt="" width="64" height="64" /><div><h2>MailPoint</h2><p className="dim">Verze {__VERSION__}</p></div></div>
     {s.live && <p>Účty: {s.data.accounts.length}, stažené zprávy: {s.data.messages.filter(m => m.folder !== 'drafts').length.toLocaleString('cs-CZ')}</p>}
     <p className="dim">Pošta je uložená v tomto počítači a hesla jen v něm. MailPoint se spojuje jen s tvými poštovními servery, s kalendáři, které připojíš, a s GitHubem kvůli nové verzi. U účtů Microsoft i s jeho přihlášením. Když povolíš obrázky z internetu, stáhnou se ze serverů odesílatele.</p>
-    <p className="dim">Český slovník pro Hunspell: Petr Kolář, Miroslav Pošta a další, licence GNU GPL 2.</p></>
+    {s.backend?.newVersion && <><Toggle k="updates" name="Hlídat nové verze" note="Jednou denně se podívá na GitHub. Nic neinstaluje bez potvrzení." />
+      <footer>{s.ui.fresh ? <button className="btn primary" disabled={s.ui.updating} onClick={() => s.askUpdate()}>{s.ui.updating ? 'Stahuji…' : `Nainstalovat ${s.ui.fresh.version}`}</button> : <button className="btn" onClick={() => void s.checkUpdate(true)}>Zkontrolovat verzi</button>}</footer></>}
+    <p className="dim">MailPoint je svobodný software s licencí GNU GPL 3 nebo novější, zdrojový kód je na <a href="https://github.com/TheBhang/MailPoint" target="_blank" rel="noreferrer">GitHubu</a>. Český slovník pro Hunspell: Petr Kolář, Miroslav Pošta a další, licence GNU GPL.</p></>
 }
 const BODY: Record<Page, () => ReactNode> = { settings: General, look: LookPage, accounts: Accounts, read: Reading, write: Writing, signatures: Signatures, templates: Templates, words: Words, rules: Rules, labels: Labels, notify: Notices, calendar: CalendarPage, sync: SyncPage, keys: KeysPage, backup: Backup, about: About }
 

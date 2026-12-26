@@ -378,7 +378,7 @@ export function Reader() {
       {html ? <>{!show && /(src|background)\s*=\s*["']?\s*(https?:)?\/\/|url\(\s*["']?(https?:)?\/\//i.test(html) && <p className="remote">Obrázky z internetu jsou skryté.<button className="btn small" onClick={() => setImages(m.id)}>Zobrazit</button>
         {m.folder !== 'spam' && <button className="btn small" onClick={() => prefs.set('trusted', [...trusted, m.fromAddress.toLowerCase()].filter(Boolean).join('\n'))}>Vždy od odesílatele</button>}</p>}
         <HtmlMail html={html} images={show} /></> : <article style={s.opt('readSize') === 14 ? undefined : { fontSize: s.opt('readSize') }}>{loaded?.text || m.body || (loaded || draft || !s.live ? <span className="dim">Zpráva nemá žádný text.</span> : '')}</article>}
-      {m.folder !== 'sent' && !draft && s.opt('chips') && unsub?.id !== m.id && !/^(no-?reply|do-?not-?reply|neodpovidat|newsletter|mailer-daemon)/i.test(m.fromAddress) && <div className="replies">{replies(m).map(r => <button className="btn small" key={r.title} onClick={() => s.respond('reply', m, r.text)}>{r.title}</button>)}</div>}
+      {m.folder !== 'sent' && !draft && s.opt('chips') && unsub?.id !== m.id && invite < 0 && !/^(no-?reply|do-?not-?reply|neodpovidat|newsletter|mailer-daemon)/i.test(m.fromAddress) && <div className="replies">{replies(m).map(r => <button className="btn small" key={r.title} onClick={() => s.respond('reply', m, r.text)}>{r.title}</button>)}</div>}
     </div>
     {snooze && <SnoozeDialog ids={ids} close={() => setSnooze(false)} />}
   </main>

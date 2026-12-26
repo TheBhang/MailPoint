@@ -1,7 +1,8 @@
 {
   "name": "mailpoint",
   "private": true,
-  "version": "0.7.3",
+  "license": "GPL-3.0-or-later",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

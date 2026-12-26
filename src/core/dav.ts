@@ -4,7 +4,9 @@ import { uid, type CalendarEvent, type Link, type MailData, type Person, type Re
 
 type Item = CalendarEvent | Person
 type Call = <T>(method: string, params?: object) => Promise<T>
-export interface Host { readonly data: MailData; change(p: Partial<MailData>): void; toast(text: string): void; confirm(title: string, text: string): Promise<boolean> }
+export interface Host { readonly data: MailData; change(p: Partial<MailData>): void; toast(text: string): void; confirm(title: string, text: string): Promise<boolean>
+  /** Uživatel mohl synchronizaci během čekání vypnout; pak se už nesmí nic měnit ani mazat. */
+  active?(id: string): boolean }
 interface Changes { changed: { href: string; etag: string; data: string }[]; gone: string[]; total: number }
 /** Tolik smazaných položek najednou už se potvrzuje, aby chyba na jedné straně nevymazala druhou. */
 const MANY = 5
@@ -29,7 +31,9 @@ export async function syncRemote(h: Host, call: Call, r: Remote) {
   const k = kinds[r.kind], links = () => (h.data.links ?? []).filter(l => l.remote === r.id), at = { id: r.dav, href: r.href, kind: r.kind }
   const known = Object.fromEntries(links().map(l => [l.href, l.etag]))
   const c = await call<Changes>('dav.changes', { ...at, known })
+  if (h.active?.(r.id) === false) return
   if (c.gone.length > MANY && c.gone.length * 2 > Object.keys(known).length && !await h.confirm('Smazat i v MailPointu?', `Na serveru zmizelo ${c.gone.length} ${k.what} z „${r.name}“. Pokud jsi je nesmazal(a), zvol Zrušit a zkontroluj účet.`)) throw new Error(`${r.name}: čeká na potvrzení smazání`)
+  if (h.active?.(r.id) === false) return
   take(h, r, c)
   if (r.writable) await give(h, call, r)
 }
@@ -85,20 +89,23 @@ function twinOf(items: Map<string, Item>, r: Remote, x: Item, old?: Link): Item 
 }
 
 async function give(h: Host, call: Call, r: Remote) {
-  const k = kinds[r.kind], at = { id: r.dav, kind: r.kind }, mine = () => k.list(h.data).filter(x => x.cal === r.id)
-  const put = (l: Link) => h.change({ links: [...(h.data.links ?? []).filter(x => x.id !== l.id), l] }), forget = (id: string) => h.change({ links: (h.data.links ?? []).filter(x => x.id !== id) })
+  const k = kinds[r.kind], at = { id: r.dav, kind: r.kind }, mine = () => k.list(h.data).filter(x => x.cal === r.id), off = () => h.active?.(r.id) === false
+  const put = (l: Link) => !off() && h.change({ links: [...(h.data.links ?? []).filter(x => x.id !== l.id), l] }), forget = (id: string) => !off() && h.change({ links: (h.data.links ?? []).filter(x => x.id !== id) })
   const links = (h.data.links ?? []).filter(l => l.remote === r.id && Object.keys(l.items).length), have = new Map(mine().map(x => [x.id, x]))
   const dead = links.filter(l => !Object.keys(l.items).some(id => have.has(id)))
   if (dead.length > MANY && !await h.confirm('Smazat i na serveru?', `V MailPointu chybí ${dead.length} ${k.what} z „${r.name}“. Smažou se i na serveru a v ostatních zařízeních.`)) throw new Error(`${r.name}: čeká na potvrzení smazání`)
   for (const l of dead) {
+    if (off()) return
     const a = await call<{ conflict?: boolean }>('dav.delete', { ...at, href: l.href, etag: l.etag })
     // Mezitím to někdo změnil: položka se při příštím srovnání vrátí.
     if (a.conflict) put({ ...l, etag: '', items: {} }); else forget(l.id)
   }
   for (const l of links.filter(x => !dead.includes(x))) {
+    if (off()) return
     const now = Object.keys(l.items).map(id => have.get(id)).filter((x): x is Item => !!x)
     if (now.length === Object.keys(l.items).length && now.every(x => k.key(x) === l.items[x.id])) continue
     const raw = await call<{ etag: string; data: string } | null>('dav.get', { ...at, href: l.href })
+    if (off()) return
     if (!raw || raw.etag && raw.etag !== l.etag) { put({ ...l, etag: '' }); continue }
     const a = await call<{ etag?: string; conflict?: boolean }>('dav.put', { ...at, href: l.href, etag: l.etag, data: k.write(raw.data, now) })
     put(a.conflict ? { ...l, etag: '' } : { ...l, etag: a.etag ?? '', items: Object.fromEntries(now.map(x => [x.id, k.key(x)])) })
@@ -108,9 +115,11 @@ async function give(h: Host, call: Call, r: Remote) {
   const groups = new Map<string, Item[]>()
   for (const x of mine().filter(x => !linked.has(x.id))) { const own = x.uid ?? (r.kind === 'events' ? x.id.replace(/^ics:/, '') : x.id); groups.set(own, [...groups.get(own) ?? [], x]) }
   for (const [own, l] of groups) {
+    if (off()) return
     const name = /^[\w.@-]{1,120}$/.test(own) ? own : uid(), href = new URL(`${name}.${k.ext}`, r.href.endsWith('/') ? r.href : `${r.href}/`).href
     const a = await call<{ etag?: string; conflict?: boolean }>('dav.put', { ...at, href, data: k.write(undefined, l.map(x => ({ ...x, uid: own }))) })
     if (a.conflict) throw new Error(`${r.name}: „${k.name(l[0])}“ už na serveru je`)
+    if (off()) return
     h.change(k.set(k.list(h.data).map(y => l.some(x => x.id === y.id) ? { ...y, uid: own } : y)))
     put({ id: linkId(r, href), remote: r.id, href, etag: a.etag ?? '', items: Object.fromEntries(l.map(x => [x.id, k.key(x)])) })
   }

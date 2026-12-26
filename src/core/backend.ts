@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
+export interface Fresh { version: string; notes?: string }
 export interface Backend {
   kind: 'app' | 'web'
   call<T = unknown>(method: string, params?: object): Promise<T>
@@ -17,6 +18,9 @@ export interface Backend {
   badge?(count: number): void
   reveal?(path: string): void
   print(): void
+  /** Novější verze aplikace, její instalace a nové spuštění. */
+  newVersion?(): Promise<Fresh | null>
+  update?(): Promise<void>
   /** Samostatná okna psaní. */
   openDraft?(id: string): Promise<void>
   closeDraft?(): void
@@ -38,6 +42,8 @@ export const appBackend: Backend = {
   badge: count => void invoke('badge', { count }).catch(() => {}),
   reveal: path => void invoke('reveal', { path }).catch(() => {}),
   print: () => void invoke('print_page').catch(() => {}),
+  newVersion: () => invoke('update_check'),
+  update: () => invoke('update_install'),
   openDraft: id => invoke('open_draft', { id }),
   closeDraft: () => void invoke('close_draft'),
   setTitle: title => void invoke('set_title', { title }).catch(() => {}),

@@ -593,5 +593,10 @@ kbd{font:600 11px/1 var(--mono);color:var(--dim);border:1px solid var(--line);bo
 .rname i{width:9px;height:9px;border-radius:50%;flex:none}
 .settings .rname small{display:inline;margin:0}
 .link{border:0;background:none;padding:0;color:inherit;text-decoration:underline;font:inherit}
-.pgroup{padding:0 0 8px}
-.pgroup select{flex:1;min-width:0}
+.pgroup{padding:0 10px 8px;flex-wrap:nowrap}
+.pgroup select{flex:1;min-width:0;min-height:32px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--ctl);color:var(--text);font:inherit}
+.asktext{white-space:pre-line}
+.wdays button:disabled{opacity:1}
+.event .in{overflow:hidden;text-overflow:ellipsis}
+.event.timed .in{position:absolute;inset:2px 6px}
+.event.timed.short .in{inset:0 6px}

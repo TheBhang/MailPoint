@@ -1,0 +1,20 @@
+# Co je nového
+
+## 1.0.0
+
+- Synchronizace kalendáře a kontaktů se Seznamem, iCloudem a dalšími servery s CalDAV a CardDAV.
+- Pozvánku jde přijmout, odmítnout nebo označit jako možnou a pořadatel dostane odpověď.
+- Kalendář: místo, opakování po více týdnech nebo ve více dnech, smazání jednoho výskytu a změna délky tažením.
+- Kontakty mají skupiny a zpráva jde napsat celé skupině najednou.
+- Pravidla mají výjimky, víc hledaných slov a podmínku na příjemce.
+- Nové verze se instalují přímo v aplikaci.
+
+## 0.7
+
+- Kontakty s importem z jiných programů, týdenní a denní kalendář.
+- Odhlášení odběru, hlídání odpovědi a podrobné hledání.
+- Nové logo.
+
+## 0.6 a starší
+
+- Pošta přes IMAP a SMTP, čtyři motivy, podpisy, šablony, pravidla, štítky a úpravy českého textu.

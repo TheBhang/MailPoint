@@ -57,6 +57,11 @@ describe.skipIf(!DAV)('Kalendář a kontakty na serveru', () => {
     const now = await raw(href); for (const x of ['SUMMARY:Moje', 'DTSTART:20270203T090000Z', 'ATTENDEE;CN=Eva', 'X-BARVA:modrá', 'ORGANIZER:']) expect(now).toContain(x)
     expect(now).not.toContain('Cizí'); expect(parseIcs(now).events[0].start).toBe(e.start + 3_600_000)
   })
+  it('vypnutí během přenosu nic nezmění ani nesmaže', async () => {
+    const a = device(), b = device(); a.change({ events: [event('zůstane')] }); await syncRemote(a, call, cal)
+    const off: Host = { get data() { return a.data }, change: p => a.change(p), toast: a.toast, confirm: a.confirm, active: () => false }
+    a.change({ events: [] }); await syncRemote(off, call, cal); expect(a.data.events).toEqual([]); await syncRemote(b, call, cal); expect(titles(b)).toContain('zůstane')
+  })
   it('hromadné smazání se nejdřív potvrdí', async () => {
     const a = device(), b = device()
     a.change({ events: Array.from({ length: 8 }, (_, i) => event(`hromada ${i}`)) }); await syncRemote(a, call, cal); await syncRemote(b, call, cal)

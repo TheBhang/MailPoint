@@ -1,0 +1,33 @@
+# Rychlé testy při každé změně. Sestavení pro Windows a Mac se spouští ručně.
+name: Testy
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  testy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: rust-${{ hashFiles('Cargo.lock') }}
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+      - run: pip install -q pymap aiosmtpd radicale
+      - name: Motor proti zkušebnímu poštovnímu serveru
+        run: MP_PYTHON=python scripts/test-mail.sh cargo test -p mailpoint-engine
+      - run: cargo build -p mailpoint-server
+      - name: Synchronizace proti zkušebnímu kalendářovému serveru
+        run: MP_PYTHON=python sh scripts/test-dav.sh npx vitest run src/core/dav.live.test.ts

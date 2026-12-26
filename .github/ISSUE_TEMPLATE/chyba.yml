@@ -1,0 +1,17 @@
+name: Chyba
+description: Něco nefunguje, jak má
+labels: [bug]
+body:
+  - type: markdown
+    attributes: { value: "Nepřikládej hesla ani soukromé zprávy. Na snímcích zakryj adresy." }
+  - type: textarea
+    attributes: { label: Co se stalo, description: Jak chybu vyvolat a co jsi čekal(a) }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Verze MailPointu, description: Více → Nastavení → O aplikaci }
+    validations: { required: true }
+  - type: dropdown
+    attributes: { label: Počítač, options: [Mac s čipem Apple, Mac s procesorem Intel, Windows] }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Poskytovatel pošty, placeholder: "Seznam, Gmail, vlastní doména…" }

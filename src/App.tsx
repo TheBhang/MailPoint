@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, CheckSquare, CircleUser, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Palette, Plus, Search, Settings, Signature, Tag, Terminal, TriangleAlert, Users, X } from 'lucide-react'
+import { CalendarDays, CheckSquare, CircleUser, Download, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Palette, Plus, Search, Settings, Signature, Tag, Terminal, TriangleAlert, Users, X } from 'lucide-react'
 import { Login, Unlock, Welcome } from './Accounts'
 import { Compose } from './Compose'
 import { Contacts, PersonDialog } from './Contacts'
@@ -38,6 +38,7 @@ export function App() {
     }
     store.remind = (title, text) => { store.toast(`${title} · ${text}`); if (on()) store.backend?.notify?.(title, text) }
   }, [])
+  useEffect(() => { const look = () => void store.checkUpdate(); const a = setTimeout(look, 5000), t = setInterval(look, 3_600_000); return () => { clearTimeout(a); clearInterval(t) } }, [])
   const unread = s.live && s.opt('badge') ? s.count('unread') : 0
   useEffect(() => { s.backend?.badge?.(unread) }, [unread, s.backend])
   const compose = useMemo(() => <Compose key={ui.composeId} />, [ui.composeId])
@@ -82,6 +83,7 @@ export function App() {
       <div className="search"><Search size={14} /><input ref={search} aria-label="Hledat" placeholder="Hledat (např. od:klára má:příloha)" value={ui.search}
         onChange={e => s.set({ search: e.target.value, section: 'mail' })} onKeyDown={e => { if (e.key === 'Escape') { s.set({ search: '' }); e.currentTarget.blur() } }} />
         {ui.search && <button className="icon" aria-label="Vymazat hledání" onClick={() => s.set({ search: '' })}><X size={14} /></button>}</div>
+      {(ui.fresh || ui.updating) && <button className="demo" disabled={ui.updating} title="Co je nového a instalace" onClick={() => s.askUpdate()}><Download size={12} /> {ui.updating ? 'Stahuji novou verzi…' : `Nová verze ${ui.fresh!.version}`}</button>}
       {ui.problems.length > 0 ? <button className="demo bad" title={ui.problems.join('\n')} onClick={() => s.set({ dialog: 'accounts' })}><TriangleAlert size={12} /> Problém s poštou</button>
         : !s.live && <button className="demo" title="Zprávy jsou smyšlené a nic se neodesílá" onClick={() => s.set(s.backend ? { welcome: 'add', composeId: undefined } : { dialog: 'accounts' })}>Ukázka{s.backend && ' · Přidat účet'}</button>}
     </div>
@@ -112,8 +114,8 @@ export function App() {
 function Overlays() {
   const s = useStore(), { ui } = s
   return <>
-    {ui.ask && <Modal title={ui.ask.title} close={() => { ui.ask!.cancel?.(); s.set({ ask: undefined }) }}><p>{ui.ask.text}</p>
-      <footer><button className="btn" data-focus onClick={() => { ui.ask!.cancel?.(); s.set({ ask: undefined }) }}>Zrušit</button><button className="btn danger" onClick={() => { const run = ui.ask!.run; s.set({ ask: undefined }); run() }}>{ui.ask.label}</button></footer></Modal>}
+    {ui.ask && <Modal title={ui.ask.title} close={() => { ui.ask!.cancel?.(); s.set({ ask: undefined }) }}><p className="asktext">{ui.ask.text}</p>
+      <footer><button className="btn" data-focus onClick={() => { ui.ask!.cancel?.(); s.set({ ask: undefined }) }}>Zrušit</button><button className={`btn ${ui.ask.calm ? 'primary' : 'danger'}`} onClick={() => { const run = ui.ask!.run; s.set({ ask: undefined }); run() }}>{ui.ask.label}</button></footer></Modal>}
     <div className="toastbox" aria-live="polite">{ui.toast && <div className="toast">{ui.toast}{ui.undo && <button onClick={() => s.undo()}>Zpět</button>}{ui.action && <button onClick={() => ui.action!.run()}>{ui.action.label}</button>}</div>}</div>
   </>
 }

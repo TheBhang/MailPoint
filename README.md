@@ -1,62 +1,109 @@
-# MailPoint
+<div align="center">
+  <img src="public/logo.svg" width="96" alt="">
+  <h1>MailPoint</h1>
+  <p><strong>Emailový klient pro Mac a Windows. Česky, zdarma a celý ve tvém počítači.</strong></p>
+  <p>
+    <a href="https://github.com/TheBhang/MailPoint/releases/latest">Stáhnout</a> ·
+    <a href="#přidání-účtu">Přidání účtu</a> ·
+    <a href="#přechod-z-jiného-programu">Přechod z jiného programu</a> ·
+    <a href="CHANGELOG.md">Co je nového</a> ·
+    <a href="#english">English</a>
+  </p>
+</div>
 
-Emailový klient pro Mac a Windows. Běží celý v počítači: zprávy jsou v místní databázi, hesla na Windows ve správci hesel systému, na Macu v souboru přístupném jen tvému účtu, a spojení jde přímo na poštovní server.
+![Hlavní okno se seznamem zpráv a otevřenou zprávou](docs/klasicky.png)
 
-    rozhraní (React, src/) ── aplikace (Tauri, src-tauri/) ── motor (engine/) ── IMAP a SMTP
+MailPoint se spojuje přímo s tvým poštovním serverem. Nemá vlastní server, registraci, reklamy ani sledování. Zprávy, kalendář i kontakty jsou uložené v počítači.
+
+## Co umí
+
+- **Pošta:** víc účtů, společná doručená pošta, složky, konverzace, štítky, pravidla s výjimkami, připnutí, odložení a hledání jako `od:klára má:příloha`.
+- **Psaní:** samostatná okna, podpisy, šablony, naplánované odeslání, vzetí odeslání zpět a připomenutí, když nepřijde odpověď.
+- **Úpravy textu:** oprava češtiny, přeformulování, prodloužení, zkrácení a změna tónu. Funguje bez internetu a bez jazykového modelu.
+- **Kalendář:** měsíc, týden a den, opakování, upozornění a odpovědi na pozvánky.
+- **Kontakty:** skupiny, import a export `.vcf` a `.csv`.
+- **Synchronizace** kalendáře a kontaktů se Seznamem, iCloudem, Nextcloudem a dalšími servery s CalDAV a CardDAV.
+- **Čtyři motivy** s vlastním rozložením, světlé i tmavé, s volitelnými barvami.
+- **Soukromí:** obrázky z internetu jsou skryté, dokud je nepovolíš, a odběr novinek odhlásíš jedním tlačítkem.
+
+| | |
+|---|---|
+| ![Kalendář v týdenním zobrazení](docs/kalendar.png) | ![Čistý motiv ve světlých barvách](docs/cisty.png) |
+| ![Technický motiv s tabulkou zpráv](docs/technicky.png) | ![Nastavení motivů a barev](docs/nastaveni.png) |
+
+## Instalace
+
+Soubory jsou u [poslední verze](https://github.com/TheBhang/MailPoint/releases/latest). Další verze pak MailPoint nabídne sám.
+
+| Počítač | Soubor |
+|---|---|
+| Mac s čipem Apple (M1 a novější) | `MailPoint-…-mac-apple-silicon.zip` |
+| Mac s procesorem Intel | `MailPoint-…-mac-intel.zip` |
+| Windows 10 a 11 | `MailPoint-…-windows-setup.exe` |
+
+Aplikace nemá placený vývojářský certifikát, proto se systém při prvním spuštění zeptá:
+
+- **Mac:** rozbal soubor a přetáhni MailPoint do Aplikací. Když ho Mac odmítne otevřít, jdi do Nastavení systému → Soukromí a zabezpečení a dole zvol Přesto otevřít.
+- **Windows:** v modrém okně zvol Další informace → Přesto spustit.
 
 ## Přidání účtu
 
-Při prvním spuštění se aplikace zeptá sama. Další účet přidáš přes Více (tři tečky) → Účty → Přidat účet. Heslo zadávej jen tam.
+Při prvním spuštění se MailPoint zeptá sám. Další účet přidáš přes Více (tři tečky) → Účty.
 
-- **Seznam:** v nastavení Emailu povol IMAP. Při dvoufázovém ověření použij heslo pro aplikaci.
-- **Gmail, iCloud:** vytvoř heslo pro aplikaci, běžné heslo nefunguje.
-- **Vlastní doména:** adresy serverů jsou odhad. Pokud nesedí, opiš je z eM Clientu (Nastavení → Účty → IMAP a SMTP).
-- **Outlook, Hotmail, Microsoft 365:** na portal.azure.com → App registrations → New registration. Typ účtů „any organizational directory and personal Microsoft accounts“. V Authentication povol „Allow public client flows“. Do MailPointu vlož „Application (client) ID“. Firma může takové přihlášení zakázat.
+| Služba | Co je potřeba |
+|---|---|
+| Seznam | V nastavení Emailu povolit IMAP. Při dvoufázovém ověření heslo pro aplikaci. |
+| Gmail, iCloud | [Heslo aplikace u Googlu](https://myaccount.google.com/apppasswords) nebo [u Applu](https://account.apple.com). Běžné heslo nefunguje. |
+| Vlastní doména | Adresy serverů jsou odhad. Když nesedí, opiš je z původního programu nebo od správce pošty. |
+| Outlook, Hotmail, Microsoft 365 | Vlastní registrace aplikace, viz níže. |
 
-## Motivy
+<details>
+<summary>Postup pro účty Microsoft</summary>
 
-Více → Motiv a barvy. Každý motiv má jiné rozložení i ovládání a pamatuje si vlastní barvy.
+1. Na [portal.azure.com](https://portal.azure.com) otevři App registrations → New registration.
+2. Typ účtů zvol „Accounts in any organizational directory and personal Microsoft accounts“.
+3. V Authentication povol „Allow public client flows“.
+4. Do MailPointu vlož „Application (client) ID“.
 
-- **Klasický:** lišta se všemi akcemi a tři sloupce.
-- **Čistý:** bez lišty, akce jsou u zprávy.
-- **Technický:** hustá tabulka, zpráva pod ní, zkratky a stavový řádek.
-- **Soustředěný:** seznam přes celé okno, zpráva se otevře místo něj.
+Firma může takové přihlášení zakázat.
+</details>
 
-⌘K nebo Ctrl+K otevře ve všech motivech seznam všech příkazů.
+### Kalendář a kontakty
 
-## Nastavení a podpisy
+Nastavení → Synchronizace → Připojit. U Seznamu a iCloudu se použije přihlášení, které už MailPoint zná z pošty. Odpojení na serveru nic nesmaže.
 
-⌘, nebo Více → Nastavení. Podpisů může být víc a každý účet si zvlášť vybírá podpis pro nové zprávy a pro odpovědi.
+## Přechod z jiného programu
 
-- Nová zpráva se otevírá v samostatném okně. V Nastavení → Psaní a odesílání to jde vypnout, v Obecném se mění velikost tlačítek.
-- Odeslání jde vzít zpět (výchozí je 5 sekund) nebo naplánovat šipkou u tlačítka Odeslat. V naplánovaný čas musí MailPoint běžet, jinak zpráva odejde po dalším spuštění.
-- Záloha nastavení neobsahuje zprávy ani hesla.
+Pošta zůstává na serveru, takže se po přidání účtu stáhne sama a oba programy mohou běžet vedle sebe. Kontakty vyexportuj do `.vcf` nebo `.csv` a kalendář do `.ics`, potom je načti v MailPointu přes tři tečky v Kontaktech a Kalendáři. Místní složky, pravidla a štítky se nepřenesou.
 
-## Úpravy textu
+## Co zatím neumí
 
-Tlačítko Úpravy při psaní opraví chyby, nebo text přeformuluje, prodlouží, zkrátí či změní jeho tón. Bere označený text, bez označení celou zprávu, a výsledek vloží až po potvrzení.
-Funguje podle českého slovníku a pravidel přímo v aplikaci, bez jazykového modelu. Slovník `engine/dict` má licenci GNU GPL 2, na což je potřeba myslet při šíření aplikace.
+- Kalendář Googlu a Microsoftu, Exchange (EWS) a POP3.
+- Šifrování S/MIME a PGP.
+- Z každé složky se napoprvé stáhne 300 nejnovějších zpráv. Starší jde donačíst nebo najít na serveru.
 
-## Přechod z eM Clientu
+## Soukromí a bezpečnost
 
-Pošta zůstává na serveru, takže se po přidání účtu stáhne sama. Oba programy mohou běžet vedle sebe.
-Přes server nepřejdou místní složky, pravidla, štítky a kontakty. Kontakty vyexportuj z eM Clientu do .vcf nebo .csv a načti je v MailPointu (Kontakty → … → Importovat). Kalendář přeneseš souborem .ics (Kalendář → … → Importovat).
+Hesla jsou na Windows ve správci hesel systému, na Macu v souboru přístupném jen tvému účtu. MailPoint se spojuje jen s tvými servery, u účtů Microsoft s jeho přihlášením a jednou denně s GitHubem kvůli nové verzi, což jde vypnout. Aktualizace se nainstaluje jen s platným podpisem. Chybu v zabezpečení nahlas podle [SECURITY.md](SECURITY.md).
 
-## Sestavení
+## Vývoj
 
-- `npm install`, potom `npm run tauri build`. Výsledek je v `target/release/bundle`.
-- Windows: ručně spustit `.github/workflows/windows.yml`, nebo totéž na počítači s Windows (`--bundles nsis`).
+    rozhraní (React, src/) ── aplikace (Tauri, src-tauri/) ── motor (Rust, engine/) ── IMAP, SMTP, CalDAV, CardDAV
 
-Aplikace není podepsaná vývojářským certifikátem. Na jiném počítači proto macOS i Windows při prvním spuštění zobrazí varování.
+Potřebuješ Node.js 22 a [Rust](https://rustup.rs).
 
-## Testy
+```bash
+npm install
+npm run tauri dev
+npm run tauri build
+```
 
-- `npm test`
-- `MP_PYTHON=/cesta/k/python scripts/test-mail.sh cargo test -p mailpoint-engine` (Python 3.11+ s `pymap` a `aiosmtpd`)
-- `scripts/app-test.js` běží uvnitř okna ladicího sestavení (`MP_TEST_JS`, `MP_TEST_DIR`, `MAILPOINT_PASSWORD`), stejně tak `scripts/settings-test.js`, který se pouští dvakrát po sobě.
-- `server/` je jen vývojová pomůcka ke zkoušení rozhraní v prohlížeči proti testovací poště.
+Testy a pravidla pro příspěvky popisuje [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Co neumí
+## Licence
 
-Synchronizaci kalendáře a kontaktů se serverem, šifrování S/MIME a PGP, Exchange (EWS) a POP3. Výtah zprávy funguje podle pravidel, ne přes AI.
-Z každé složky se napoprvé stáhne 300 nejnovějších zpráv, starší jde donačíst nebo najít na serveru.
+[GNU GPL 3](LICENSE) nebo novější. Součástí je český slovník pro Hunspell (Petr Kolář, Miroslav Pošta a další, GNU GPL), viz [engine/dict/LICENSE](engine/dict/LICENSE).
+
+## English
+
+MailPoint is a free, local-first email client for macOS and Windows with a Czech interface. It talks directly to your IMAP and SMTP servers, syncs calendars and contacts over CalDAV and CardDAV, and has no server, account or tracking of its own. Built with Tauri, Rust and React, licensed under GPL-3.0-or-later. Downloads are on the [releases page](https://github.com/TheBhang/MailPoint/releases/latest).

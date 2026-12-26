@@ -11,7 +11,7 @@ const POINT_DARK = { side: '#0c141f', bg: '#101925', panel: '#172438', card: '#1
 const POINT_LIGHT = { side: '#efe8df', bg: '#f7f3ed', panel: '#fffdfa', card: '#fffdfa', read: '#f9f4ed', ctl: '#fffdfa', hover: '#eee4d9', line: '#ddd3c7', text: '#172438' }
 
 export const LOOKS: { id: Look; name: string; text: string; colors: Colors }[] = [
-  { id: 'classic', name: 'Klasický', text: 'Lišta se všemi akcemi a tři sloupce jako v eM Clientu.', colors: { mode: 'auto', ...POINT } },
+  { id: 'classic', name: 'Klasický', text: 'Lišta se všemi akcemi a tři sloupce.', colors: { mode: 'auto', ...POINT } },
   { id: 'clean', name: 'Čistý', text: 'Bez lišty. Akce jsou u zprávy, seznam má ukázky textu.', colors: { mode: 'auto', ...POINT } },
   { id: 'tech', name: 'Technický', text: 'Hustá tabulka, zpráva pod ní, zkratky a stavový řádek.', colors: { mode: 'auto', ...POINT } },
   { id: 'focus', name: 'Soustředěný', text: 'Seznam přes celé okno, zpráva se otevře místo něj.', colors: { mode: 'auto', ...POINT } },

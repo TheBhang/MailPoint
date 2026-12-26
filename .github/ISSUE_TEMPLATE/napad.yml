@@ -1,0 +1,7 @@
+name: Nápad
+description: Co by měl MailPoint umět
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes: { label: Co ti chybí, description: "Popiš, čeho chceš dosáhnout" }
+    validations: { required: true }

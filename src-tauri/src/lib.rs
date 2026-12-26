@@ -102,6 +102,28 @@ fn outside(app: &AppHandle) -> impl Fn(Url, tauri::webview::NewWindowFeatures) -
 }
 fn drafts(app: &AppHandle) -> Vec<WebviewWindow> { app.webview_windows().into_iter().filter(|(l, _)| l.starts_with("draft-")).map(|(_, w)| w).collect() }
 
+async fn update(app: &AppHandle) -> Res<Option<tauri_plugin_updater::Update>> {
+    use tauri_plugin_updater::UpdaterExt;
+    let b = app.updater_builder().timeout(std::time::Duration::from_secs(300));
+    // Zkouška aktualizace proti místnímu serveru jde jen v ladicím sestavení.
+    #[cfg(debug_assertions)]
+    let b = match std::env::var("MP_TEST_UPDATE") { Ok(u) => b.endpoints(vec![u.parse().map_err(err)?]).map_err(err)?, _ => b };
+    b.build().map_err(err)?.check().await.map_err(|e| match e {
+        tauri_plugin_updater::Error::ReleaseNotFound => "Seznam verzí teď není dostupný.".into(),
+        e => format!("Novou verzi se nepodařilo ověřit: {e}"),
+    })
+}
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Res<Option<Value>> { Ok(update(&app).await?.map(|u| json!({ "version": u.version, "notes": u.body }))) }
+/// Stáhne novou verzi, ověří její podpis, vymění aplikaci a znovu ji spustí.
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Res<()> {
+    if !drafts(&app).is_empty() { return Err("Nejdřív zavři okna s rozepsanou zprávou.".into()) }
+    let u = update(&app).await?.ok_or("Nová verze už není k dispozici.")?;
+    u.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("Aktualizace se nepovedla, zůstává současná verze: {e}"))?;
+    app.restart()
+}
+
 /// Každá rozepsaná zpráva má vlastní okno.
 #[tauri::command]
 async fn open_draft(app: AppHandle, id: String) -> Res<()> {
@@ -187,7 +209,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _| { show(app); for a in args.into_iter().skip(1) { open_mailto(app, a) } }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![call, save_attachment, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, open_draft, close_draft, set_title, show_main, quit_hidden, #[cfg(debug_assertions)] test_report])
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![call, save_attachment, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, open_draft, close_draft, set_title, show_main, quit_hidden, update_check, update_install, #[cfg(debug_assertions)] test_report])
         .setup(|app| {
             let engine = Arc::new(open_engine(app.path().app_data_dir()?)?);
             let first = std::env::args().skip(1).filter(|a| a.to_ascii_lowercase().starts_with("mailto:")).collect();

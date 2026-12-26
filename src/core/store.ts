@@ -1,5 +1,5 @@
 import { arrival, makeSample, ME } from './sample'
-import { SignedOut, type Backend } from './backend'
+import { SignedOut, type Backend, type Fresh } from './backend'
 import { merge, type Doc } from './merge'
 import { occurrences, parseIcs, parseInvite, replyIcs, restart, type Answer, type Invite } from './calendar'
 import { bare, mergePeople } from './contacts'
@@ -45,8 +45,8 @@ export interface UI {
   composeId?: string; event?: CalendarEvent; person?: Person; dialog?: Dialog
   toast?: string; undo?: Message[]; action?: { label: string; run: () => void }
   /** Potvrzení před krokem, který nejde vrátit. */
-  ask?: { title: string; text: string; label: string; run: () => void; cancel?: () => void }
-  davSyncing?: boolean; davProblems?: string[]; davAt?: number; occurrence?: number
+  ask?: { title: string; text: string; label: string; run: () => void; cancel?: () => void; calm?: boolean }
+  davSyncing?: boolean; davProblems?: string[]; fresh?: Fresh; updating?: boolean; davAt?: number; occurrence?: number
   /** Zprávy čekající na výběr cílové složky. */
   moving?: string[]
   /** Hledat ve všech složkách, ne jen v otevřené. */
@@ -250,6 +250,26 @@ export class Store {
     if (mine) this.files.set(id, mine[1]); else this.files.delete(id)
   }
   /** Nic se neodesílá ani nepíše, takže se aplikace může ukončit. */
+  /** Zjistí novou verzi. Samo se ptá nejvýš jednou denně a chybu tehdy nehlásí. */
+  async checkUpdate(asked = false) {
+    if (!this.backend?.newVersion || this.solo) return
+    const last = Number(localStorage.getItem('mailpoint.updateCheck') ?? 0)
+    if (!asked && (!this.opt('updates') || Date.now() - last < 86_400_000 && last <= Date.now())) return
+    try {
+      const fresh = await this.backend.newVersion() ?? undefined
+      localStorage.setItem('mailpoint.updateCheck', String(fresh ? 0 : Date.now())); this.set({ fresh })
+      if (asked && !fresh) this.toast('Máš nejnovější verzi.')
+    } catch (e) { if (asked) this.toast(say(e)); else localStorage.setItem('mailpoint.updateCheck', String(Date.now())) }
+  }
+  askUpdate() {
+    const f = this.ui.fresh
+    if (f) this.set({ ask: { title: `Nainstalovat MailPoint ${f.version}?`, text: `${f.notes ? `${f.notes}\n\n` : ''}Aplikace se stáhne, zavře a sama znovu otevře. Pošta i nastavení zůstanou.`, label: 'Nainstalovat', calm: true, run: () => void this.upgrade() } })
+  }
+  private async upgrade() {
+    if (!this.idle) return this.toast('Nejdřív zavři okna s rozepsanou zprávou a počkej, až odejde pošta.')
+    this.set({ updating: true })
+    try { if (this.live) await this.syncState(true); await this.backend!.update!() } catch (e) { this.toast(say(e)) } finally { this.set({ updating: false }) }
+  }
   get idle() { return !this.windows.size && !this.ui.sending && !this.pending && !this.data.messages.some(m => m.folder === 'drafts' && m.sendAt && m.sendAt < Date.now() + 60_000) }
   private goDemo() {
     clearTimeout(this.stateTimer)
@@ -713,7 +733,7 @@ export class Store {
     if (this.davBusy) { this.davAgain = true; return }
     this.davBusy = true; this.set({ davSyncing: true })
     const bad: string[] = [], store = this
-    const host: DavHost = { get data() { return store.data }, change: p => this.change(p), toast: t => this.toast(t), confirm: (title, text) => new Promise(done => this.set({ ask: { title, text, label: 'Smazat', run: () => done(true), cancel: () => done(false) } })) }
+    const host: DavHost = { get data() { return store.data }, change: p => this.change(p), toast: t => this.toast(t), active: id => this.live && !!this.data.remotes?.some(r => r.id === id && r.on), confirm: (title, text) => new Promise(done => this.set({ ask: { title, text, label: 'Smazat', run: () => done(true), cancel: () => done(false) } })) }
     try {
       for (const r of this.data.remotes.filter(r => r.on)) {
         try { await syncRemote(host, (m, p) => this.backend!.call(m, p), r) } catch (e) { if (e instanceof SignedOut) return this.problem(e); bad.push(say(e)) }
@@ -1058,7 +1078,7 @@ export class Store {
   }
   newEvent(day = Date.now(), m?: Message, exact = false) {
     const d = new Date(day); if (!exact) d.setHours(Math.min(new Date().getHours() + 1, 22), 0, 0, 0)
-    this.set({ event: { id: uid(), title: m?.subject ?? '', start: d.getTime(), end: d.getTime() + this.opt('eventMinutes') * 60_000, notes: m ? `Ze zprávy od: ${m.fromName}` : '', color: this.opt('eventColor'), cal: this.home('events'), messageId: m?.id, remind: this.opt('eventRemind') < 0 ? undefined : this.opt('eventRemind') } })
+    this.set({ event: { id: uid(), title: m?.subject ?? '', start: d.getTime(), end: d.getTime() + this.opt('eventMinutes') * 60_000, notes: m ? `Ze zprávy od: ${m.fromName}` : '', color: this.data.remotes?.find(r => r.id === this.home('events'))?.color ?? this.opt('eventColor'), cal: this.home('events'), messageId: m?.id, remind: this.opt('eventRemind') < 0 ? undefined : this.opt('eventRemind') } })
   }
   saveEvent(e: CalendarEvent) {
     // Upravené výskyty zůstávají ve stejném kalendáři jako jejich opakovaná událost.
