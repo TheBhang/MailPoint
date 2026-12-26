@@ -40,7 +40,7 @@ Funguje podle českého slovníku a pravidel přímo v aplikaci, bez jazykového
 ## Přechod z eM Clientu
 
 Pošta zůstává na serveru, takže se po přidání účtu stáhne sama. Oba programy mohou běžet vedle sebe.
-Přes server nepřejdou místní složky, pravidla, štítky a kontakty. Kalendář jde přenést souborem .ics (Kalendář → Importovat).
+Přes server nepřejdou místní složky, pravidla, štítky a kontakty. Kontakty vyexportuj z eM Clientu do .vcf nebo .csv a načti je v MailPointu (Kontakty → … → Importovat). Kalendář přeneseš souborem .ics (Kalendář → … → Importovat).
 
 ## Sestavení
 
