@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive, ArrowLeft, CalendarPlus, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Hourglass, Inbox, Printer, UserPlus,
-  ListChecks, Mail as MailIcon, MailOpen, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, ListTree, Star, Tag, Trash2, X, Zap,
+  ListChecks, Mail as MailIcon, MailOpen, MailX, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, ListTree, Star, Tag, Trash2, X, Zap,
 } from 'lucide-react'
 import { summarize } from './core/assistant'
 import { bare } from './core/contacts'
@@ -352,13 +352,14 @@ export function Reader() {
     </div>
     <div className="title"><h2>{m.subject || '(bez předmětu)'}</h2>
       {(loaded?.text || m.body).length > 280 && <button className="btn small" onClick={() => setSummary(summary === m.id ? undefined : m.id)} aria-expanded={summary === m.id}><ListTree size={14} />Shrnout</button>}
+      {!gone && unsub?.id === m.id && <button className="btn small" title="Přestat dostávat zprávy od tohoto odesílatele" onClick={() => leave(m, unsub)}><MailX size={14} />Odhlásit odběr</button>}
       {m.folder === 'sent' && !watch && <Menu title="Připomenout, když nepřijde odpověď" className="btn small" items={WAIT.map(([d, t]) => ({ label: `Připomenout ${t}`, run: () => s.watch(m, d) }))}><Hourglass size={14} />Hlídat odpověď</Menu>}
       <span className="chips"><span className="chip">{s.folderTitle(m.accountId, m.folder)}</span>
         {m.labelIds.map(id => { const l = s.label(id); return l && <span className="chip" key={id} style={{ background: l.color, color: '#14161a' }}>{l.name}<button aria-label={`Odebrat štítek ${l.name}`} onClick={() => s.toggleLabel(id, ids)}><X size={12} /></button></span> })}
         <Menu title="Přidat štítek" className="icon" items={labelItems(ids)}><Tag size={15} /></Menu></span>
     </div>
     <div className="from"><Avatar name={m.fromName} size={42} /><div><strong>{m.fromName}</strong> {m.fromName !== m.fromAddress && <span className="dim">{m.fromAddress}</span>}
-      {gone ? <span className="dim off">Odhlášeno {new Date(gone).toLocaleDateString('cs-CZ')}</span> : unsub?.id === m.id && unsub.kind && <button className="more off" onClick={() => leave(m, unsub)}>Odhlásit odběr</button>}<br /><span className="dim">komu</span> {m.to ? <People key={`${m.id}t`} list={m.to} /> : '–'}{m.cc && <><span className="dim">, kopie</span> <People key={`${m.id}c`} list={m.cc} /></>}</div>
+      {gone && <span className="dim off">Odhlášeno {new Date(gone).toLocaleDateString('cs-CZ')}</span>}<br /><span className="dim">komu</span> {m.to ? <People key={`${m.id}t`} list={m.to} /> : '–'}{m.cc && <><span className="dim">, kopie</span> <People key={`${m.id}c`} list={m.cc} /></>}</div>
       <div className="when"><time>{fmtDateTime(m.date)}</time><span>
         <button className="icon" title="Odpovědět" aria-label="Odpovědět na zprávu" onClick={() => s.respond('reply', m)}><Reply size={16} /></button>
         {m.folder !== 'sent' && !draft && !s.person(m.fromAddress) && <button className="icon noprint" title="Uložit odesílatele do kontaktů" aria-label="Uložit odesílatele do kontaktů" onClick={() => s.editPerson({ name: m.fromName === m.fromAddress ? '' : m.fromName, emails: [m.fromAddress.toLowerCase()] })}><UserPlus size={16} /></button>}
@@ -378,7 +379,7 @@ export function Reader() {
       {html ? <>{!show && /(src|background)\s*=\s*["']?\s*(https?:)?\/\/|url\(\s*["']?(https?:)?\/\//i.test(html) && <p className="remote">Obrázky z internetu jsou skryté.<button className="btn small" onClick={() => setImages(m.id)}>Zobrazit</button>
         {m.folder !== 'spam' && <button className="btn small" onClick={() => prefs.set('trusted', [...trusted, m.fromAddress.toLowerCase()].filter(Boolean).join('\n'))}>Vždy od odesílatele</button>}</p>}
         <HtmlMail html={html} images={show} /></> : <article style={s.opt('readSize') === 14 ? undefined : { fontSize: s.opt('readSize') }}>{loaded?.text || m.body || (loaded || draft || !s.live ? <span className="dim">Zpráva nemá žádný text.</span> : '')}</article>}
-      {m.folder !== 'sent' && !draft && s.opt('chips') && !/^(no-?reply|do-?not-?reply|neodpovidat|newsletter|mailer-daemon)/i.test(m.fromAddress) && <div className="replies">{replies(m).map(r => <button className="btn small" key={r.title} onClick={() => s.respond('reply', m, r.text)}>{r.title}</button>)}</div>}
+      {m.folder !== 'sent' && !draft && s.opt('chips') && unsub?.id !== m.id && !/^(no-?reply|do-?not-?reply|neodpovidat|newsletter|mailer-daemon)/i.test(m.fromAddress) && <div className="replies">{replies(m).map(r => <button className="btn small" key={r.title} onClick={() => s.respond('reply', m, r.text)}>{r.title}</button>)}</div>}
     </div>
     {snooze && <SnoozeDialog ids={ids} close={() => setSnooze(false)} />}
   </main>
