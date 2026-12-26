@@ -136,3 +136,6 @@ export function download(name: string, text: string, type: string) {
   if (b?.saveText) return void b.saveText(name, text).then(f => store.toast(`Uloženo do Stažených: ${f.name}`, undefined, f.path ? { label: 'Ukázat', run: () => b.reveal?.(f.path!) } : undefined), e => store.toast(String(e.message ?? e)))
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
 }
+
+/** Znak MailPointu v barvě okolního textu. */
+export const Mark = ({ size = 20 }) => <svg width={size} height={size} viewBox="222 232 580 580" aria-hidden="true"><path d="M322 280H702A68 68 0 0 1 770 348V584A68 68 0 0 1 702 652H610L512 764 414 652H322A68 68 0 0 1 254 584V348A68 68 0 0 1 322 280ZM270 308 512 506 754 308" fill="none" stroke="currentColor" strokeWidth="58" strokeLinejoin="round" /></svg>

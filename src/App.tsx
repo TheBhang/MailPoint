@@ -8,7 +8,7 @@ import { Calendar, EventDialog, Tasks } from './Panels'
 import { quietNow } from './core/options'
 import { Commands, StatusBar } from './Look'
 import { Settings as SettingsWindow } from './Settings'
-import { isPhone, look, Menu, Modal, prefs, store, useStore } from './ui'
+import { Mark, isPhone, look, Menu, Modal, prefs, store, useStore } from './ui'
 
 export function App() {
   const s = useStore(), { ui } = s
@@ -78,6 +78,7 @@ export function App() {
   return <div className={`app${drawer ? ' drawer' : ''}${(style === 'focus' ? ui.selection.length : s.current) && ui.section === 'mail' ? ' reading' : ''}`}>
     <div className="top" data-tauri-drag-region>
       <button className="icon burger" aria-label="Složky" onClick={() => setDrawer(!drawer)}><MenuIcon size={20} /></button>
+      <div className="brand"><Mark />MailPoint</div>
       <div className="search"><Search size={14} /><input ref={search} aria-label="Hledat" placeholder="Hledat (např. od:klára má:příloha)" value={ui.search}
         onChange={e => s.set({ search: e.target.value, section: 'mail' })} onKeyDown={e => { if (e.key === 'Escape') { s.set({ search: '' }); e.currentTarget.blur() } }} />
         {ui.search && <button className="icon" aria-label="Vymazat hledání" onClick={() => s.set({ search: '' })}><X size={14} /></button>}</div>

@@ -15,6 +15,7 @@ h1,h2,h3,p{margin:0}
 .dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
 .app{height:100%;display:flex;flex-direction:column}
 .top{height:42px;display:flex;align-items:center;justify-content:center;flex:none;position:relative;padding:0 12px}
+.brand{position:absolute;left:14px;top:0;bottom:0;display:flex;align-items:center;gap:7px;font-weight:600;font-size:13px;letter-spacing:-.01em;opacity:.85;pointer-events:none}
 .search{display:flex;align-items:center;gap:7px;width:min(400px,55%);height:28px;padding:0 4px 0 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--dim)}
 .search:focus-within{border-color:var(--ink)}
 .search input{flex:1;min-width:0;border:0;background:none;outline:0;color:var(--text)}
@@ -566,6 +567,10 @@ kbd{font:600 11px/1 var(--mono);color:var(--dim);border:1px solid var(--line);bo
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .mac-app .top{padding-left:84px}
+.mac-app .brand{left:88px}
+[data-look=focus] .brand{left:54px}
+[data-look=focus].mac-app .brand{left:126px}
+@media(max-width:760px){.brand{display:none}}
 @media print{
   html,body,#root,.app,.body,.panes,.reader,.scroll{height:auto!important;overflow:visible!important;display:block!important;background:#fff!important;color:#000!important}
   .top,.toolbar,.left,.listwrap,.grip,.compose,.toastbox,.replies,.phonebar,.summary,.thread,.remote,.title .btn,.off,.noprint,.actions,.focusbar,.status,.when button,.title .icon,.chip button{display:none!important}
