@@ -1,11 +1,12 @@
 import { arrival, makeSample, ME } from './sample'
 import { SignedOut, type Backend } from './backend'
 import { merge, type Doc } from './merge'
-import { occurrences } from './calendar'
+import { occurrences, parseIcs } from './calendar'
+import { bare, mergePeople } from './contacts'
 import { fillTemplate, TEMPLATES } from './assistant'
 import { htmlToText, signatureHtml, textToHtml } from './html'
 import { FONTS, OPTIONS, type Options } from './options'
-import type { Account, CalendarEvent, Contact, Filter, Folder, FolderInfo, MailData, Message, OutFile, Role, Rule, Signature, Template, View } from './types'
+import type { Account, CalendarEvent, Contact, Filter, Folder, FolderInfo, MailData, Message, OutFile, Person, Role, Rule, Signature, Template, View, Watch } from './types'
 import { FOLDERS, uid } from './types'
 
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -13,8 +14,20 @@ export const fmtDateTime = (t: number) =>
   new Date(t).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 export const splitList = (s: string) => s.split(/[,;]/).map(x => x.trim()).filter(Boolean)
 export const parseView = (view: View) => { const [kind, a = '', ...f] = view.split(':'); return { kind, a, f: f.join(':') } }
+/** Předmět bez Re: a Fwd:, aby šly porovnat zpráva a odpověď. */
+const topic = (s: string) => fold(s).replace(/^((re|fwd?|odp|aw)\s*(\[\d+\])?:\s*)+/, '').trim()
 const say = (e: unknown) => e instanceof Error ? e.message : String(e)
-export const FIND = /^(od|predmet|stitek|je|ma):/
+export const FIND = /^-?(od|komu|predmet|stitek|je|ma|po|pred):/
+/** Datum z hledání: 24.12.2026, 24.12. nebo 2026-12-24. */
+export function findDate(s: string, now = new Date()): number | undefined {
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/), cz = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})?$/)
+  const [y, m, d] = iso ? iso.slice(1).map(Number) : cz ? [Number(cz[3] ?? now.getFullYear()), Number(cz[2]), Number(cz[1])] : []
+  if (!y) return
+  const t = new Date(y, m - 1, d)
+  // Datum bez roku, které letos ještě nebylo, znamená loňské.
+  if (cz && !cz[3] && t > now) t.setFullYear(y - 1)
+  return t.getMonth() === m - 1 && t.getDate() === d ? t.getTime() : undefined
+}
 export const validRecipients = (s: string) => {
   const list = splitList(s)
   return list.length > 0 && list.every(a => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(a.match(/^[^<>]*<([^<>]+)>$/)?.[1] ?? a))
@@ -26,9 +39,9 @@ export const recipientsOk = (m: Message) => { const all = [m.to, m.cc, m.bcc ?? 
 /** Vše kromě seznamu příkazů jsou stránky nastavení. */
 export type Dialog = 'commands' | 'settings' | 'look' | 'accounts' | 'signatures' | 'templates' | 'words' | 'read' | 'write' | 'notify' | 'calendar' | 'rules' | 'labels' | 'keys' | 'backup' | 'about'
 export interface UI {
-  section: 'mail' | 'calendar' | 'tasks'
+  section: 'mail' | 'calendar' | 'tasks' | 'contacts'
   view: View; selection: string[]; search: string; filter: Filter
-  composeId?: string; event?: CalendarEvent; dialog?: Dialog
+  composeId?: string; event?: CalendarEvent; person?: Person; dialog?: Dialog
   toast?: string; undo?: Message[]; action?: { label: string; run: () => void }
   /** Potvrzení před krokem, který nejde vrátit. */
   ask?: { title: string; text: string; label: string; run: () => void }
@@ -73,7 +86,7 @@ export class Store {
   private fileJob: Promise<unknown> = Promise.resolve()
   private hits?: { q: string; ids: Set<string> }
   private searchTimer?: ReturnType<typeof setTimeout>
-  private index?: { messages: Message[]; counts: Map<string, number> }
+  private index?: { messages: Message[]; watches?: Watch[]; counts: Map<string, number> }
   private listCache?: { key: unknown[]; list: Message[] }
   private again?: boolean
   private lastFull = 0
@@ -129,7 +142,7 @@ export class Store {
     this.set({ searching: true })
     try {
       const text = this.ui.search
-      const r = await this.backend!.call<{ found: number; errors: string[] }>('mail.searchServer', { text: text.split(/\s+/).filter(x => !FIND.test(fold(x))).join(' ') })
+      const r = await this.backend!.call<{ found: number; errors: string[] }>('mail.searchServer', { text: text.split(/\s+/).filter(x => !FIND.test(fold(x)) && !/^-./.test(x)).join(' ') })
       if (r.found) await this.reload()
       this.lookup()
       this.toast(r.errors[0] ?? (r.found ? `Na serveru nalezeno dalších zpráv: ${r.found}` : 'Na serveru není nic dalšího.'))
@@ -259,19 +272,19 @@ export class Store {
       if (labelIds.length || pinned || snoozedUntil || returnedAt) meta.set(id, { id, labelIds, pinned, snoozedUntil, returnedAt } as { id: string })
       else meta.delete(id)
     }
-    const { labels, rules, events, tasks, signatures, templates, options } = this.data
-    return JSON.parse(JSON.stringify({ labels, rules, events, tasks, signatures, templates, options, drafts: this.data.messages.filter(m => m.folder === 'drafts'), meta: [...meta.values()] }))
+    const { labels, rules, events, tasks, signatures, templates, options, people, watches } = this.data
+    return JSON.parse(JSON.stringify({ labels, rules, events, tasks, signatures, templates, options, people, watches, drafts: this.data.messages.filter(m => m.folder === 'drafts'), meta: [...meta.values()] }))
   }
   private withMeta(m: Message, meta: Doc['meta'] = []): Message {
     const x = meta.find(i => i.id === m.id) as Partial<Message> | undefined
     return { ...m, labelIds: x?.labelIds ?? [], pinned: x?.pinned ?? false, snoozedUntil: x?.snoozedUntil, returnedAt: x?.returnedAt }
   }
   private adopt(d: Doc) {
-    const x = d as unknown as Pick<MailData, 'labels' | 'rules' | 'events' | 'tasks' | 'signatures' | 'templates' | 'options'> & { drafts?: Message[] }
+    const x = d as unknown as Pick<MailData, 'labels' | 'rules' | 'events' | 'tasks' | 'signatures' | 'templates' | 'options' | 'people' | 'watches'> & { drafts?: Message[] }
     const open = this.message(this.ui.composeId)
     const drafts = (x.drafts ?? []).map(m => m.id === open?.id ? open : m)
     this.data = {
-      ...this.data, labels: x.labels ?? [], rules: x.rules ?? [], events: x.events ?? [], tasks: x.tasks ?? [], signatures: x.signatures, templates: x.templates, options: x.options,
+      ...this.data, labels: x.labels ?? [], rules: x.rules ?? [], events: x.events ?? [], tasks: x.tasks ?? [], signatures: x.signatures, templates: x.templates, options: x.options, people: x.people, watches: x.watches,
       messages: [...this.data.messages.filter(m => m.folder !== 'drafts').map(m => this.withMeta(m, d.meta)), ...drafts],
     }
     this.emit()
@@ -413,11 +426,12 @@ export class Store {
       const html = m.html === undefined ? undefined : `<div style="font-family:${FONTS[this.opt('font')]?.css ?? FONTS.system.css};font-size:${this.opt('fontSize')}px">${this.clean(m.html)}</div>${quote ? `<br><div>${textToHtml(this.quoteHead(m))}</div><blockquote style="margin:8px 0 0;padding-left:12px;border-left:2px solid #bbb">${quote}</blockquote>` : ''}`
       const join = (x = '') => splitList(x).join(', '), own = this.account(m.accountId)?.address
       const bcc = join(m.bcc) + (this.opt('bccSelf') && own ? `${m.bcc?.trim() ? ', ' : ''}${own}` : '')
-      const r = await this.backend!.call<{ warning?: string }>('mail.send', {
+      const r = await this.backend!.call<{ warning?: string; thread?: string }>('mail.send', {
         accountId: m.accountId, to: join(m.to), cc: join(m.cc), bcc, subject: m.subject, body: text, html, replyTo: m.replyTo, forwardOf: m.forwardOf, files: this.files.get(m.id) ?? [],
       })
       this.setFiles(m.id, []); this.quotes.delete(m.id)
       this.change({ messages: this.data.messages.filter(x => x.id !== m.id) })
+      if (m.watchDays) this.watch({ ...m, thread: r.thread, date: Date.now() }, m.watchDays)
       this.set({ composeId: this.ui.composeId === m.id ? undefined : this.ui.composeId })
       this.toast(r.warning ?? 'Odesláno')
       void this.sync(false)
@@ -461,6 +475,7 @@ export class Store {
     if (view === 'unread') return inbox && m.unread
     if (view === 'flagged') return live && m.flagged
     if (view === 'snoozed') return live && !!m.snoozedUntil
+    if (view === 'waiting') return !!this.watchOf(m)
     const { kind, a, f } = parseView(view)
     if (kind === 'folder') return m.accountId === a && m.folder === f && (f !== 'inbox' || inbox)
     return live && m.labelIds.includes(a)
@@ -468,7 +483,7 @@ export class Store {
 
   get visible(): Message[] {
     const { view, filter, selection, search, everywhere } = this.ui
-    const key = [this.data.messages, this.data.labels, view, filter, selection, search, everywhere, this.hits]
+    const key = [this.data.messages, this.data.watches, this.data.labels, view, filter, selection, search, everywhere, this.hits]
     if (this.listCache?.key.every((x, i) => x === key[i])) return this.listCache.list
     const picked = new Set(selection), all = everywhere && !!search.trim()
     const list = this.data.messages.filter(m => {
@@ -485,10 +500,10 @@ export class Store {
   }
 
   count(view: View) {
-    if (this.index?.messages !== this.data.messages) this.index = { messages: this.data.messages, counts: new Map() }
+    if (this.index?.messages !== this.data.messages || this.index.watches !== this.data.watches) this.index = { messages: this.data.messages, watches: this.data.watches, counts: new Map() }
     let n = this.index.counts.get(view)
     if (n === undefined) {
-      const every = view === 'flagged' || view === 'snoozed' || view.endsWith(':drafts')
+      const every = view === 'flagged' || view === 'snoozed' || view === 'waiting' || view.endsWith(':drafts')
       n = 0
       for (const m of this.data.messages) if ((every || m.unread) && this.belongs(m, view)) n++
       this.index.counts.set(view, n)
@@ -506,27 +521,36 @@ export class Store {
     return [...(['inbox', 'archive', 'spam', 'trash'] as const).map(key => ({ key, title: FOLDERS[key] })), ...own.map(x => ({ key: x.key, title: x.title }))]
   }
   title(view = this.ui.view) {
-    const fixed: Record<string, string> = { all: 'Vše doručené', unread: 'Nepřečtené', flagged: 'S příznakem', snoozed: 'Odložené' }
+    const fixed: Record<string, string> = { all: 'Vše doručené', unread: 'Nepřečtené', flagged: 'S příznakem', snoozed: 'Odložené', waiting: 'Čeká na odpověď' }
     const { kind, a, f } = parseView(view)
     return fixed[view] ?? (kind === 'folder' ? this.folderTitle(a, f) : this.label(a)?.name ?? 'Štítek')
   }
 
-  /** Umí od:, predmet:, stitek:, je:neprectene, je:priznak a ma:priloha. */
+  /** Umí od:, komu:, predmet:, stitek:, je:, ma:, po: a pred:. Minus na začátku slova znamená vyloučit. */
   matches(m: Message, query: string) {
     if (!query.trim()) return true
-    const hit = this.hits?.q === fold(query).split(/\s+/).filter(x => x && !FIND.test(x)).join(' ') && this.hits.ids.has(m.id)
+    const ready = this.hits?.q === fold(query).split(/\s+/).filter(x => x && !FIND.test(x)).join(' '), hit = ready && this.hits!.ids.has(m.id)
     const all = fold([m.fromName, m.fromAddress, m.to, m.subject, m.body].join(' '))
-    return fold(query).split(/\s+/).filter(Boolean).every(token => {
-      const i = token.indexOf(':'), value = token.slice(i + 1)
-      switch (i > 0 ? token.slice(0, i) : '') {
-        case 'od': return fold(`${m.fromName} ${m.fromAddress}`).includes(value)
-        case 'predmet': return fold(m.subject).includes(value)
-        case 'stitek': return m.labelIds.some(l => fold(this.label(l)?.name ?? '').includes(value))
-        case 'je': if (value === 'neprectene') return m.unread; if (value === 'priznak') return m.flagged; break
-        case 'ma': if (value === 'priloha') return m.attachments.length > 0; break
-      }
-      return hit || all.includes(token)
+    return fold(query).split(/\s+/).filter(Boolean).every(word => {
+      const not = /^-./.test(word), token = not ? word.slice(1) : word, field = FIND.test(token)
+      // Motor zná celý text; než odpoví, stačí začátek zprávy.
+      if (not && !field) return ready ? hit : !all.includes(token)
+      return this.finds(m, token, all, hit) !== not
     })
+  }
+  private finds(m: Message, token: string, all: string, hit: boolean) {
+    const i = token.indexOf(':'), value = token.slice(i + 1)
+    switch (i > 0 ? token.slice(0, i) : '') {
+      case 'od': return fold(`${m.fromName} ${m.fromAddress}`).includes(value)
+      case 'komu': return fold(`${m.to} ${m.cc}`).includes(value)
+      case 'po': { const t = findDate(value); return t === undefined || m.date >= t }
+      case 'pred': { const t = findDate(value); return t === undefined || m.date < t }
+      case 'predmet': return fold(m.subject).includes(value)
+      case 'stitek': return m.labelIds.some(l => fold(this.label(l)?.name ?? '').includes(value))
+      case 'je': if (value === 'neprectene') return m.unread; if (value === 'priznak') return m.flagged; break
+      case 'ma': if (value === 'priloha') return m.attachments.length > 0; break
+    }
+    return hit || all.includes(token)
   }
 
   // Akce
@@ -626,6 +650,46 @@ export class Store {
     }
     for (const t of this.data.tasks) if (!t.done && t.due && t.due > from && t.due <= now) this.remind?.(`Úkol: ${t.title}`, 'Termín právě vypršel.')
   }
+  // Hlídání odpovědí
+  watchOf(m: Message) {
+    if (m.folder !== 'sent') return
+    return this.data.watches?.find(w => w.accountId === m.accountId && Math.abs(w.sent - m.date) < 600_000 && (w.thread === m.thread || topic(w.subject) === topic(m.subject) && w.to === splitList(m.to).map(bare).join(', ')))
+  }
+  watch(m: Message, days: number) {
+    const rest = (this.data.watches ?? []).filter(w => w !== this.watchOf(m))
+    this.change({ watches: [...rest, { id: uid(), accountId: m.accountId, thread: m.thread ?? m.id, subject: m.subject, to: splitList(m.to).map(bare).join(', '), sent: m.date, until: Math.max(m.date, Date.now()) + days * 86_400_000 }] })
+  }
+  unwatch(id: string) { this.change({ watches: this.data.watches?.filter(w => w.id !== id) }) }
+  /** Vyřadí zprávy, na které přišla odpověď, a připomene ty, u kterých vypršel čas. */
+  checkWatches(now = Date.now()) {
+    const all = this.data.watches
+    // Dokud se nestáhne pošta, mohla by odpověď čekat na serveru.
+    if (!all?.length || this.live && (!this.lastFull || this.ui.syncing)) return
+    const own = new Set(this.data.accounts.map(a => a.address.toLowerCase()))
+    const left = all.filter(w => !this.data.messages.some(m => m.accountId === w.accountId && m.date > w.sent - 60_000 && m.folder !== 'sent' && m.folder !== 'drafts' && !own.has(m.fromAddress.toLowerCase())
+      && (!!m.thread && m.thread === w.thread || topic(m.subject) === topic(w.subject) && w.to.split(', ').includes(m.fromAddress.toLowerCase()))))
+    const late = left.filter(w => !w.due && w.until <= now)
+    if (left.length === all.length && !late.length) return
+    this.change({ watches: left.map(w => late.includes(w) ? { ...w, due: true } : w) })
+    for (const w of late) this.remind?.('Zatím bez odpovědi', `${w.subject || '(bez předmětu)'} · ${w.to}`)
+  }
+
+  // Kontakty
+  /** Našeptávání: nejdřív uložené kontakty, pak adresy z pošty. */
+  get book(): Contact[] {
+    const saved = (this.data.people ?? []).flatMap(p => p.emails.map(address => ({ address, name: p.name }))), known = new Set(saved.map(x => x.address))
+    return [...saved, ...this.contacts.filter(c => !known.has(c.address.toLowerCase()))]
+  }
+  person(address: string) { const a = address.toLowerCase(); return this.data.people?.find(p => p.emails.includes(a)) }
+  loadContacts() {
+    if (this.live) this.backend!.call<Contact[]>('contacts.list').then(c => { this.contacts = c ?? []; this.emit() }, () => {})
+    else { this.contacts = [...new Map(this.data.messages.filter(x => x.folder === 'inbox').map(x => [x.fromAddress, { address: x.fromAddress, name: x.fromName }])).values()]; this.emit() }
+  }
+  editPerson(p?: Partial<Person>) { this.set({ person: { id: uid(), name: '', emails: [], ...p } }) }
+  savePerson(p: Person) { this.change({ people: [...(this.data.people ?? []).filter(x => x.id !== p.id), p] }); this.set({ person: undefined }) }
+  removePerson(id: string) { this.change({ people: this.data.people?.filter(x => x.id !== id) }) }
+  importPeople(add: Person[]) { const r = mergePeople(this.data.people ?? [], add); this.change({ people: r.people }); return r }
+
   toggle(ids: string[], key: 'pinned' | 'flagged' | 'unread') {
     const on = !ids.every(id => this.message(id)?.[key])
     this.update(ids, () => ({ [key]: on }))
@@ -697,8 +761,7 @@ export class Store {
     this.closeCompose()
     this.change({ messages: [...this.data.messages, m] })
     this.compose(m.id)
-    if (this.live) this.backend!.call<Contact[]>('contacts.list').then(c => { this.contacts = c ?? [] }, () => {})
-    else this.contacts = [...new Map(this.data.messages.filter(x => x.folder === 'inbox').map(x => [x.fromAddress, { address: x.fromAddress, name: x.fromName }])).values()]
+    this.loadContacts()
   }
   /** Seznam nese jen začátek textu, do citace je potřeba celý. */
   respond(kind: 'reply' | 'all' | 'forward', m: Message, text = '') {
@@ -772,7 +835,8 @@ export class Store {
     const doubt = this.opt('warnSubject') && !m.subject.trim() ? 'Zpráva nemá předmět.' : this.opt('warnFiles') && /přílo[hz]|attach/i.test(m.body) && !this.files.get(id)?.length && !(m.forwardOf && m.attachments.length) ? 'V textu píšeš o příloze, ale žádná není přidaná.' : ''
     if (doubt && !sure) { this.set({ ask: { title: 'Odeslat i tak?', text: doubt, label: 'Odeslat', run: () => this.send(id, true, at) } }); return true }
     if (!this.live) {
-      this.update([id], () => ({ folder: 'sent', date: Date.now() }))
+      this.update([id], m => ({ folder: 'sent', date: Date.now(), thread: m.thread ?? m.id }))
+      if (m.watchDays) this.watch(this.message(id)!, m.watchDays)
       if (this.ui.composeId === id) this.set({ composeId: undefined })
       this.toast('Uloženo do Odeslaných. V ukázkovém režimu se nic neodeslalo.')
       return true
@@ -855,6 +919,7 @@ export class Store {
   signatureFor(accountId: string, kind: 'new' | 'reply') { return this.data.signatures?.find(x => x.id === this.signatureId(accountId, kind)) }
   setSignature(accountId: string, kind: 'new' | 'reply', id?: string) { this.putOption(`sign:${kind}:${accountId}`, id) }
   replySignatureOwn(accountId: string) { return !!this.data.options?.some(o => o.id === `sign:reply:${accountId}`) }
+  markOff(address: string) { this.putOption(`off:${address.toLowerCase()}`, Date.now()) }
   muted(accountId: string) { return !!this.data.options?.some(o => o.id === `mute:${accountId}`) }
   setMuted(accountId: string, on: boolean) { this.putOption(`mute:${accountId}`, on || undefined) }
   /** Slova, která si uživatel přidal do slovníku. */
@@ -875,13 +940,13 @@ export class Store {
   get templates(): Template[] { return this.data.templates ?? TEMPLATES }
   /** Šablona vyplněná pro odpověď na zprávu, nebo pro rozepsaný koncept. */
   fill(t: Template, m: Message) {
-    const a = this.account(m.accountId), draft = m.folder === 'drafts', name = draft ? this.contacts.find(c => c.address === splitList(m.to)[0]?.toLowerCase())?.name ?? '' : m.fromName
+    const a = this.account(m.accountId), draft = m.folder === 'drafts', name = draft ? this.book.find(c => c.address === splitList(m.to)[0]?.toLowerCase())?.name ?? '' : m.fromName
     return fillTemplate(t.text, { me: a?.fullName || ME, to: name, signed: draft ? !!m.html?.includes('mp-signature') : !!this.signatureFor(m.accountId, 'reply') })
   }
   /** Záloha neobsahuje poštu, koncepty ani hesla. */
   exportSettings() {
-    const { labels, rules, events, tasks, signatures, options } = this.data
-    return JSON.stringify({ mailpoint: 1, labels, rules, events, tasks, signatures: signatures ?? [], templates: this.templates, options: options ?? [] }, null, 1)
+    const { labels, rules, events, tasks, signatures, options, people } = this.data
+    return JSON.stringify({ mailpoint: 1, labels, rules, events, tasks, signatures: signatures ?? [], templates: this.templates, options: options ?? [], people: people ?? [] }, null, 1)
   }
   importSettings(text: string) {
     let d: Record<string, unknown>
@@ -897,6 +962,7 @@ export class Store {
       events: list('events', this.data.events, x => str(x.title) && x.end > x.start), tasks: list('tasks', this.data.tasks, x => str(x.title)),
       signatures: list<Signature>('signatures', this.data.signatures, x => str(x.name, x.html)).map(x => ({ ...x, html: this.clean(x.html) })),
       templates: list('templates', this.data.templates, x => str(x.title, x.text)), options: list('options', this.data.options, x => 'value' in x),
+      people: list('people', this.data.people, x => str(x.name) && Array.isArray(x.emails) && str(...x.emails)),
     })
   }
 
@@ -905,8 +971,20 @@ export class Store {
     const ids = new Set(events.map(e => e.id))
     this.change({ events: [...this.data.events.filter(e => !ids.has(e.id)), ...events] })
   }
-  newEvent(day = Date.now(), m?: Message) {
-    const d = new Date(day); d.setHours(Math.min(new Date().getHours() + 1, 22), 0, 0, 0)
+  /** Pozvánka z emailu. Zrušenou schůzku z kalendáře odebere. */
+  importInvite(text: string): string {
+    const { events, skipped } = parseIcs(text), ids = new Set(events.map(e => e.id))
+    if (/^METHOD:CANCEL/im.test(text) || /^STATUS:CANCELLED/im.test(text)) {
+      const had = this.data.events.filter(e => ids.has(e.id)).length
+      this.change({ events: this.data.events.filter(e => !ids.has(e.id)) })
+      return had ? 'Schůzka je zrušená, z kalendáře zmizela.' : 'Schůzka je zrušená, v kalendáři nebyla.'
+    }
+    if (!events.length) return skipped ? 'Událost se složitým opakováním zatím neumím přidat.' : 'V pozvánce není žádná událost.'
+    this.importEvents(events.map(e => ({ ...e, color: this.opt('eventColor'), ...(this.opt('eventRemind') >= 0 && { remind: this.opt('eventRemind') }) })))
+    return `Přidáno do kalendáře: ${events[0].title}, ${events[0].allDay ? new Date(events[0].start).toLocaleDateString('cs-CZ') : fmtDateTime(events[0].start)}`
+  }
+  newEvent(day = Date.now(), m?: Message, exact = false) {
+    const d = new Date(day); if (!exact) d.setHours(Math.min(new Date().getHours() + 1, 22), 0, 0, 0)
     this.set({ event: { id: uid(), title: m?.subject ?? '', start: d.getTime(), end: d.getTime() + this.opt('eventMinutes') * 60_000, notes: m ? `Ze zprávy od: ${m.fromName}` : '', color: this.opt('eventColor'), messageId: m?.id, remind: this.opt('eventRemind') < 0 ? undefined : this.opt('eventRemind') } })
   }
   saveEvent(e: CalendarEvent) {

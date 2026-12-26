@@ -50,7 +50,7 @@ function commands(): Command[] {
       ...s.data.labels.map(l => ({ name: `Štítek: ${l.name}`, run: () => s.toggleLabel(l.id, ids) }))] : []),
     { name: 'Nová zpráva', key: 'N', run: () => { s.set({ section: 'mail' }); s.newDraft() } }, { name: 'Nová událost', run: () => s.newEvent() }, { name: 'Obnovit poštu', run: () => void s.refresh() },
     { name: 'Přejít: Vše doručené', run: () => s.set({ ...mail, view: 'all' }) }, { name: 'Přejít: Nepřečtené', run: () => s.set({ ...mail, view: 'unread' }) }, { name: 'Přejít: S příznakem', run: () => s.set({ ...mail, view: 'flagged' }) }, { name: 'Přejít: Odložené', run: () => s.set({ ...mail, view: 'snoozed' }) },
-    { name: 'Přejít: Kalendář', run: () => s.set({ section: 'calendar' }) }, { name: 'Přejít: Úkoly', run: () => s.set({ section: 'tasks' }) },
+    { name: 'Přejít: Kalendář', run: () => s.set({ section: 'calendar' }) }, { name: 'Přejít: Úkoly', run: () => s.set({ section: 'tasks' }) }, { name: 'Přejít: Kontakty', run: () => s.set({ section: 'contacts' }) }, { name: 'Nový kontakt', run: () => s.editPerson() },
     ...s.data.accounts.flatMap(a => [...(Object.keys(FOLDERS) as Role[]).map(f => [f as string, FOLDERS[f]]), ...(s.data.folders ?? []).filter(f => f.accountId === a.id && f.key.startsWith('x:')).map(f => [f.key, f.title])]
       .map(([key, title]) => ({ name: `Přejít: ${a.name} / ${title}`, run: () => s.set({ ...mail, view: `folder:${a.id}:${key}` }) }))),
     ...LOOKS.map(l => ({ name: `Motiv: ${l.name}`, run: () => setLook(l.id) })),
@@ -75,7 +75,7 @@ export function Commands() {
 
 export function StatusBar() {
   const s = useStore(), n = s.ui.selection.length, list = s.visible, unread = list.filter(m => m.unread).length
-  return <footer className="status"><span>{s.ui.section === 'mail' ? s.title() : s.ui.section === 'calendar' ? 'Kalendář' : 'Úkoly'}</span>
+  return <footer className="status"><span>{s.ui.section === 'mail' ? s.title() : { calendar: 'Kalendář', tasks: 'Úkoly', contacts: 'Kontakty' }[s.ui.section]}</span>
     {s.ui.section === 'mail' && <><span>zpráv {list.length}</span><span>nepřečtených {unread}</span>{n > 0 && <span>vybráno {n}</span>}</>}
     <span className="grow" /><span>{s.ui.problems.length ? 'chyba spojení' : s.ui.syncing ? 'stahuji poštu' : s.live ? 'spojeno' : 'ukázka'}</span>
     <button onClick={() => s.set({ dialog: 'commands' })}><kbd>{navigator.userAgent.includes('Mac') ? '⌘K' : 'Ctrl+K'}</kbd> příkazy</button></footer>

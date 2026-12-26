@@ -15,6 +15,10 @@ export interface OutFile { name: string; size: number; data: string }
 export interface Label { id: string; name: string; color: string }
 export interface Attachment { name: string; size: string; index?: number }
 export interface Contact { address: string; name: string }
+/** Uložený kontakt; adresy jsou malými písmeny. */
+export interface Person { id: string; name: string; emails: string[]; phone?: string; company?: string; note?: string }
+/** Odeslaná zpráva, u které čekáme na odpověď. */
+export interface Watch { id: string; accountId: string; thread: string; subject: string; to: string; sent: number; until: number; due?: boolean }
 export interface Message {
   id: string; accountId: string; folder: Folder
   fromName: string; fromAddress: string; to: string; cc: string
@@ -28,6 +32,8 @@ export interface Message {
   replyTo?: string; forwardOf?: string; bcc?: string; html?: string; quoteText?: string
   /** Kdy má koncept sám odejít, a jména příloh, bez kterých odejít nesmí. */
   sendAt?: number; fileNames?: string[]
+  /** Po kolika dnech bez odpovědi se připomenout. */
+  watchDays?: number
   /** Společný identifikátor konverzace. */
   thread?: string
 }
@@ -48,9 +54,9 @@ export interface Task { id: string; title: string; due?: number; done: boolean; 
 export interface MailData {
   accounts: Account[]; messages: Message[]; labels: Label[]; rules: Rule[]
   events: CalendarEvent[]; tasks: Task[]; arrivals: number; folders?: FolderInfo[]
-  signatures?: Signature[]; templates?: Template[]; options?: Option[]
+  signatures?: Signature[]; templates?: Template[]; options?: Option[]; people?: Person[]; watches?: Watch[]
 }
-/** all | unread | flagged | snoozed | folder:<účet>:<složka> | label:<id> */
+/** all | unread | flagged | snoozed | waiting | folder:<účet>:<složka> | label:<id> */
 export type View = string
 export type Filter = 'all' | 'unread' | 'flagged' | 'attachments'
 /** Bez crypto.randomUUID, které WebKit na starším macOS nemá. */

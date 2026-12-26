@@ -72,3 +72,30 @@ export function parseIcs(text: string): { events: CalendarEvent[]; skipped: numb
   }
   return { events, skipped }
 }
+
+/** Rozdělí překrývající se události vedle sebe. */
+export function columns(events: CalendarEvent[]): { e: CalendarEvent; col: number; cols: number }[] {
+  const out: { e: CalendarEvent; col: number; cols: number }[] = []
+  let group: typeof out = [], ends: number[] = []
+  const close = () => { group.forEach(x => { x.cols = ends.length }); out.push(...group); group = []; ends = [] }
+  for (const e of [...events].sort((a, b) => a.start - b.start || b.end - a.end)) {
+    if (group.length && ends.every(t => t <= e.start)) close()
+    // Krátká událost se kreslí aspoň půlhodinová, tak ať přes ni nic neleží.
+    const end = Math.max(e.end, e.start + 30 * 60_000), free = ends.findIndex(t => t <= e.start), col = free < 0 ? ends.length : free
+    ends[col] = end
+    group.push({ e, col, cols: 1 })
+  }
+  close()
+  return out
+}
+export function toIcs(events: CalendarEvent[]) {
+  const p = (n: number, l = 2) => String(n).padStart(l, '0'), esc = (s: string) => s.replace(/([\\,;])/g, '\\$1').replace(/\r?\n/g, '\\n')
+  const day = (t: number) => { const d = new Date(t); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}` }
+  const local = (t: number) => { const d = new Date(t); return `${day(t)}T${p(d.getHours())}${p(d.getMinutes())}00` }
+  const utc = (t: number) => new Date(t).toISOString().replace(/[-:]|\.\d+/g, '')
+  const freq = { day: 'DAILY', week: 'WEEKLY', month: 'MONTHLY', year: 'YEARLY' }
+  // Opakované události mají místní čas, aby se jim při změně času neposunula hodina.
+  const when = (k: string, t: number, e: CalendarEvent) => e.allDay ? `${k};VALUE=DATE:${day(t)}` : `${k}:${e.repeat ? local(t) : utc(t)}`
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MailPoint//CS', ...events.flatMap(e => ['BEGIN:VEVENT', `UID:${esc(e.id.replace(/^ics:/, ''))}`, `DTSTAMP:${utc(Date.now())}`, `SUMMARY:${esc(e.title)}`, when('DTSTART', e.start, e), when('DTEND', e.end, e),
+    ...(e.repeat ? [`RRULE:FREQ=${freq[e.repeat]}${e.until ? `;UNTIL=${e.allDay ? day(e.until) : local(e.until)}` : ''}`] : []), ...(e.notes ? [`DESCRIPTION:${esc(e.notes)}`] : []), 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n') + '\r\n'
+}

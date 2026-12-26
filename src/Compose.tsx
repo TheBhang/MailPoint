@@ -6,7 +6,7 @@ import type { Message } from './core/types'
 import { EditMenu, EditPanel, type EditorApi, type Job } from './Edits'
 import { FONTS } from './core/options'
 import { HtmlMail } from './Mail'
-import { cleanHtml, laterTimes, Menu, Modal, toInput, useStore } from './ui'
+import { cleanHtml, laterTimes, Menu, Modal, toInput, useStore, WAIT } from './ui'
 
 const LIMIT = 20 * 1048576
 const read = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(f) })
@@ -14,7 +14,7 @@ const read = (f: File) => new Promise<string>((ok, no) => { const r = new FileRe
 function AddressInput({ label, value, put, invalid, focus }: { label: string; value: string; put: (v: string) => void; invalid: boolean; focus?: boolean }) {
   const s = useStore(), [open, setOpen] = useState(false), [at, setAt] = useState(0)
   const parts = value.split(/[,;]/), q = fold(parts[parts.length - 1].trim()), used = splitList(value).slice(0, -1).map(x => x.toLowerCase())
-  const list = open && q.length > 0 ? s.contacts.filter(c => !used.includes(c.address) && fold(`${c.name} ${c.address}`).split(/[\s@.]+/).concat(c.address).some(w => w.startsWith(q)) && c.address !== q).slice(0, 6) : []
+  const list = open && q.length > 0 ? s.book.filter(c => !used.includes(c.address) && fold(`${c.name} ${c.address}`).split(/[\s@.]+/).concat(c.address).some(w => w.startsWith(q)) && c.address !== q).slice(0, 6) : []
   const pick = (a: string) => { put([...parts.slice(0, -1).map(x => x.trim()), a].join(', ') + ', '); setAt(0) }
   return <label className="address">{label}<input autoFocus={focus} type="text" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={value} aria-invalid={invalid} role="combobox" aria-expanded={list.length > 0}
     onChange={e => { put(e.target.value); setOpen(true); setAt(0) }} onBlur={() => { setOpen(false); if (/[,;]\s*$/.test(value)) put(value.replace(/[,;\s]+$/, '')) }}
@@ -136,7 +136,8 @@ export function Compose() {
         {m.quoteText && <div className="quote"><button type="button" className="btn small" aria-expanded={quote !== undefined} onClick={() => quote === undefined ? void s.quote(m).then(setQuote) : setQuote(undefined)}>{quote === undefined ? 'Zobrazit citovanou zprávu' : 'Skrýt citaci'}</button>
           <button type="button" className="btn small" onClick={() => { put({ quoteText: undefined }); setQuote(undefined) }}>Odebrat citaci</button>
           {quote !== undefined && <HtmlMail html={quote} images={false} />}</div>}</div>
-      <footer><span className="dim">{!s.live ? 'Ukázka, nic neodejde.' : 'Koncept se ukládá sám.'}</span></footer>
+      <footer><span className="dim">{!s.live ? 'Ukázka, nic neodejde.' : 'Koncept se ukládá sám.'}</span>
+        <label className="await">Když nepřijde odpověď, připomenout<select aria-label="Připomenout zprávu bez odpovědi" value={m.watchDays ?? ''} onChange={e => put({ watchDays: +e.target.value || undefined })}><option value="">nikdy</option>{WAIT.map(([d, t]) => <option key={d} value={d}>{t}</option>)}</select></label></footer>
       {later !== undefined && <Modal title="Odeslat později" close={() => setLater(undefined)}><label>Datum a čas<input type="datetime-local" value={later} onChange={e => setLater(e.target.value)} /></label>
         <p className="dim">V tu chvíli musí být počítač zapnutý a MailPoint spuštěný. Jinak zpráva odejde hned po dalším spuštění.</p>
         <footer><button className="btn primary" disabled={!(new Date(later).getTime() > Date.now())} onClick={() => { const t = new Date(later).getTime(); setLater(undefined); send(t) }}>Naplánovat</button></footer></Modal>}

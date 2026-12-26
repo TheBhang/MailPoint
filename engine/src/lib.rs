@@ -104,6 +104,8 @@ impl Engine {
             CREATE INDEX IF NOT EXISTS by_mid ON messages(account, message_id);
             CREATE TABLE IF NOT EXISTS contacts(address TEXT PRIMARY KEY, name TEXT, n INTEGER);
             CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL, json TEXT NOT NULL);")?;
+        // Sloupec přibyl později; starší data zůstanou a u starších zpráv se hlavička dočte při otevření.
+        if db.prepare("SELECT unsub FROM messages LIMIT 0").is_err() { db.execute_batch("ALTER TABLE messages ADD COLUMN unsub TEXT;")?; }
         let oauth_base = std::env::var("MP_TEST_OAUTH").ok().filter(|_| allow_insecure_local).unwrap_or(MICROSOFT.into());
         Ok(Engine { db: Mutex::new(db), vault, slots: Default::default(), tokens: Default::default(), allow_insecure_local, oauth_base })
     }
@@ -139,6 +141,8 @@ impl Engine {
             "mail.update" => self.update(serde_json::from_value(p)?).await,
             "mail.purge" => self.purge(ids()?).await,
             "mail.send" => self.send(serde_json::from_value(p)?).await,
+            "mail.unsubscribe" => Ok(self.unsubscribe_info(&text("id")?).await?.map_or(Value::Null, |u| json!({ "kind": u.kind(), "target": u.target(), "url": u.url() }))),
+            "mail.unsubscribeNow" => self.unsubscribe(&text("id")?).await,
             "mail.attachment" => {
                 let index = p["index"].as_u64().context("Chybí příloha")? as usize;
                 let f = self.files(&text("id")?).await?.into_iter().nth(index).context("Příloha nenalezena")?;
@@ -488,7 +492,9 @@ impl Engine {
 
     fn search(&self, text: &str) -> Result<Value> {
         let words: Vec<String> = fold(text).split_whitespace().map(str::to_owned).collect();
-        let sql = format!("SELECT id FROM messages WHERE gone=0{}", " AND instr(search, ?)>0".repeat(words.len()));
+        // Slovo s minusem zprávu naopak vyloučí.
+        let (words, tests): (Vec<&str>, Vec<&str>) = words.iter().map(|w| match w.strip_prefix('-') { Some(x) if !x.is_empty() => (x, " AND instr(search, ?)=0"), _ => (w.as_str(), " AND instr(search, ?)>0") }).unzip();
+        let sql = format!("SELECT id FROM messages WHERE gone=0{}", tests.concat());
         let db = self.db.lock().unwrap();
         let ids = db.prepare(&sql)?.query_map(rusqlite::params_from_iter(&words), |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
         Ok(json!(ids))
@@ -532,6 +538,43 @@ impl Engine {
         let m = MessageParser::default().parse(&raw).context("Zprávu nejde přečíst")?;
         let html = html_of(&m).unwrap_or_default();
         Ok(m.attachments().enumerate().map(|(i, p)| (file_name(p.attachment_name(), i), p.decoded().into_owned(), is_inline(&p, &html))).collect())
+    }
+
+    /// Odhlášení, které odesílatel nabízí v hlavičce zprávy.
+    async fn unsubscribe_info(&self, id: &str) -> Result<Option<Unsub>> {
+        let saved: Option<String> = self.db.lock().unwrap().query_row("SELECT unsub FROM messages WHERE id=?", [id], |r| r.get(0)).optional()?.context("Zpráva už neexistuje")?;
+        let head = match saved {
+            Some(h) => h,
+            None => {
+                let a = self.account(&self.account_of(id)?)?;
+                let slot = self.slot(&a.id);
+                let mut slot = slot.lock().await;
+                let row = self.located(&a, &mut slot, &[id.to_string()]).await?.remove(0);
+                let mut s = self.session(&a, &mut slot).await?;
+                self.open_folder(&mut s, &a, &row.role, false).await?;
+                let got: Vec<_> = s.uid_fetch(row.uid.unwrap_or(0).to_string(), "(UID BODY.PEEK[HEADER])").await?.try_collect().await?;
+                let raw = got.iter().find_map(|m| m.header()).context("Zpráva už na serveru není")?.to_vec();
+                *slot = Some((s, Instant::now()));
+                let h = unsub_head(&MessageParser::default().parse(&raw).unwrap_or_default());
+                self.db.lock().unwrap().execute("UPDATE messages SET unsub=? WHERE id=?", params![h, id])?;
+                h
+            }
+        };
+        Ok(Unsub::parse(&head))
+    }
+    async fn unsubscribe(&self, id: &str) -> Result<Value> {
+        match self.unsubscribe_info(id).await?.context("Odesílatel odhlášení nenabízí")? {
+            Unsub::Click(url) => {
+                let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).redirect(reqwest::redirect::Policy::none()).build()?;
+                let r = http.post(url).header("content-type", "application/x-www-form-urlencoded").body("List-Unsubscribe=One-Click").send().await.map_err(|_| anyhow!("Server odesílatele neodpověděl"))?;
+                if !r.status().is_success() { bail!("Server odesílatele odhlášení nepřijal ({})", r.status().as_u16()) }
+                Ok(Value::Null)
+            }
+            Unsub::Mail { to, subject, body } => {
+                self.send(serde_json::from_value(json!({ "accountId": self.account_of(id)?, "to": to, "subject": subject, "body": body }))?).await
+            }
+            Unsub::Web(_) => bail!("Odhlášení se dokončuje na stránce odesílatele"),
+        }
     }
 
     // Změny
@@ -635,16 +678,19 @@ impl Engine {
         let mut files: Vec<(String, Vec<u8>)> = vec![];
         if let Some(id) = &o.forward_of { files = self.files(id).await?.into_iter().filter(|f| !f.2).map(|f| (f.0, f.1)).collect(); }
         for f in o.files { files.push((f.name, B64.decode(f.data).context("Poškozená příloha")?)); }
+        let mine = format!("{}@{}", new_id(), a.address.rsplit('@').next().unwrap_or("mailpoint"));
         let from = Mailbox::new(Some(a.full_name.clone()).filter(|n| !n.is_empty()), a.address.parse()?);
         let mut b = lettre::Message::builder().from(from).subject(o.subject.replace(['\r', '\n'], " "))
-            .message_id(Some(format!("<{}@{}>", new_id(), a.address.rsplit('@').next().unwrap_or("mailpoint"))));
+            .message_id(Some(format!("<{mine}>")));
         let parse = |x: &str| x.parse::<Mailbox>().with_context(|| format!("Neplatná adresa {x}"));
         for x in split(&o.to) { b = b.to(parse(x)?); }
         for x in split(&o.cc) { b = b.cc(parse(x)?); }
         for x in split(&o.bcc) { b = b.bcc(parse(x)?); }
+        let mut thread = mine.clone();
         if let Some(id) = &o.reply_to {
             let found: Option<(String, String)> = self.db.lock().unwrap().query_row("SELECT message_id, refs FROM messages WHERE id=?", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
             if let Some((mid, refs)) = found.filter(|f| !f.0.is_empty()) {
+                thread = refs.split_whitespace().next().unwrap_or(&mid).trim_matches(['<', '>']).to_string();
                 b = b.in_reply_to(format!("<{mid}>")).references(format!("{refs} <{mid}>").trim().to_string());
             }
         }
@@ -679,7 +725,7 @@ impl Engine {
             }.await;
             warning = saved.err().map(|e| format!("Zpráva odešla, ale kopii se nepodařilo uložit: {e:#}"));
         }
-        Ok(json!({ "warning": warning }))
+        Ok(json!({ "warning": warning, "thread": thread }))
     }
 
     // Štítky, pravidla, kalendář, úkoly a koncepty
@@ -728,6 +774,36 @@ fn html_of(m: &mail_parser::Message) -> Option<String> {
 }
 fn is_inline(p: &mail_parser::MessagePart, html: &str) -> bool { p.content_id().is_some_and(|c| !c.is_empty() && html.contains(&format!("cid:{c}"))) }
 
+/// Hlavičky pro odhlášení uložené jako „1“ (umí jedno kliknutí) nebo „0“ a za tím seznam adres.
+fn unsub_head(m: &mail_parser::Message) -> String {
+    let get = |k: &'static str| m.headers().get(k).map(|h| String::from_utf8_lossy(h.raw_value()).into_owned());
+    let Some(list) = get("List-Unsubscribe") else { return String::new() };
+    let click = get("List-Unsubscribe-Post").is_some_and(|v| v.to_lowercase().replace(' ', "").contains("list-unsubscribe=one-click"));
+    format!("{}{}", click as u8, list.split_whitespace().collect::<String>())
+}
+#[derive(Debug, PartialEq)]
+enum Unsub { Click(String), Mail { to: String, subject: String, body: String }, Web(String) }
+impl Unsub {
+    fn parse(head: &str) -> Option<Unsub> {
+        let click = head.starts_with('1');
+        let links: Vec<reqwest::Url> = head.split('<').skip(1).filter_map(|x| x.split('>').next()?.parse().ok()).collect();
+        // Adresa z cizí zprávy nesmí mířit do místní sítě.
+        let web = links.iter().find(|u| u.scheme() == "https" && u.port().is_none() && u.username().is_empty()
+            && u.domain().is_some_and(|d| { let d = d.trim_end_matches('.'); d.contains('.') && !["local", "localhost", "internal", "lan", "home", "arpa"].contains(&d.rsplit('.').next().unwrap_or("")) }));
+        if let (true, Some(u)) = (click, web) { return Some(Unsub::Click(u.to_string())) }
+        let mail = links.iter().find(|u| u.scheme() == "mailto").and_then(|u| {
+            let to = format!("mailto:x?to={}", u.path()).parse::<reqwest::Url>().ok()?.query_pairs().next()?.1.replace(' ', "+");
+            to.parse::<Address>().ok()?;
+            let get = |k: &str| u.query_pairs().find(|p| p.0.eq_ignore_ascii_case(k)).map(|p| p.1.chars().take(2000).collect::<String>()).filter(|v| !v.is_empty());
+            Some(Unsub::Mail { to, subject: get("subject").unwrap_or("unsubscribe".into()), body: get("body").unwrap_or("unsubscribe".into()) })
+        });
+        mail.or_else(|| web.map(|u| Unsub::Web(u.to_string())))
+    }
+    fn kind(&self) -> &str { match self { Unsub::Click(_) => "click", Unsub::Mail { .. } => "mail", Unsub::Web(_) => "web" } }
+    fn target(&self) -> String { match self { Unsub::Mail { to, .. } => to.clone(), Unsub::Click(u) | Unsub::Web(u) => u.parse::<reqwest::Url>().ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default() } }
+    fn url(&self) -> Option<&str> { if let Unsub::Web(u) = self { Some(u) } else { None } }
+}
+
 struct Content { text: String, html: Option<String>, files: String }
 
 /// Text, HTML s vloženými obrázky a seznam skutečných příloh.
@@ -742,7 +818,9 @@ fn content(m: &mail_parser::Message) -> Content {
             if let (Some(k), true) = (kind, data.len() < 8 << 20) { html = html.replace(&format!("cid:{}", p.content_id().unwrap_or("")), &format!("data:image/{k};base64,{}", B64.encode(&data))); }
             continue
         }
-        files.push(json!({ "name": file_name(p.attachment_name(), i), "size": human(data.len()), "index": i }));
+        // Pozvánky do kalendáře chodí často beze jména.
+        let name = p.attachment_name().or(p.is_content_type("text", "calendar").then_some("pozvanka.ics"));
+        files.push(json!({ "name": file_name(name, i), "size": human(data.len()), "index": i }));
     }
     Content { text: m.body_text(0).map(|t| t.into_owned()).unwrap_or_default(), html: Some(html).filter(|h| !h.is_empty()), files: Value::Array(files).to_string() }
 }
@@ -794,8 +872,8 @@ fn store(db: &Connection, a: &Account, role: &str, uid: u32, raw: &[u8], complet
         }
     } else if role != "spam" && role != "trash" && !address.to_lowercase().contains("reply") { contact(db, &address, from.and_then(|f| f.name()).unwrap_or(""), 1)?; }
     let id = new_id();
-    db.execute("INSERT INTO messages(id,account,role,uid,message_id,refs,thread,from_name,from_address,to_,cc,subject,text,html,date,seen,flagged,attachments,search,complete) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        params![id, a.id, role, uid, mid, refs.iter().map(|x| format!("<{x}>")).collect::<Vec<_>>().join(" "), thread, name, address, to, cc, subject, c.text, c.html, date, seen, flagged, c.files, search, complete])?;
+    db.execute("INSERT INTO messages(id,account,role,uid,message_id,refs,thread,from_name,from_address,to_,cc,subject,text,html,date,seen,flagged,attachments,search,complete,unsub) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        params![id, a.id, role, uid, mid, refs.iter().map(|x| format!("<{x}>")).collect::<Vec<_>>().join(" "), thread, name, address, to, cc, subject, c.text, c.html, date, seen, flagged, c.files, search, complete, unsub_head(&m)])?;
     Ok((id, true))
 }
 fn contact(db: &Connection, address: &str, name: &str, n: i64) -> Result<()> {
@@ -840,6 +918,17 @@ mod tests {
         assert_eq!(FileVault::open(&p, "spravne-heslo").unwrap().get("a").unwrap(), "tajemstvi");
         assert!(FileVault::open(&p, "spatne-heslo").is_err());
         std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn unsubscribe_picks_safe_way() {
+        let read = |h: &str| Unsub::parse(&unsub_head(&MessageParser::default().parse(format!("From: a@b.example\r\n{h}\r\n\r\nx").as_bytes()).unwrap()));
+        assert_eq!(read("Subject: nic"), None);
+        assert_eq!(read("List-Unsubscribe: <mailto:off@b.example?subject=stop%20it>,\r\n <https://b.example/u?x=1>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click"), Some(Unsub::Click("https://b.example/u?x=1".into())));
+        assert_eq!(read("List-Unsubscribe: <https://b.example/u>, <mailto:off+1@b.example?subject=stop%20it>"), Some(Unsub::Mail { to: "off+1@b.example".into(), subject: "stop it".into(), body: "unsubscribe".into() }));
+        assert_eq!(read("List-Unsubscribe: <https://b.example/u>"), Some(Unsub::Web("https://b.example/u".into())));
+        for bad in ["http://b.example/u", "https://127.0.0.1/u", "https://[::1]/u", "https://localhost/u", "https://router.local/u", "https://b.example:8443/u", "file:///etc/passwd", "mailto:a@b.example,c@d.example"] {
+            assert_eq!(read(&format!("List-Unsubscribe: <{bad}>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click")), None, "{bad}");
+        }
     }
     #[test]
     fn file_names_cannot_escape_folder() {

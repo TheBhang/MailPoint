@@ -8,7 +8,7 @@ import type { Dialog } from './core/store'
 import { uid } from './core/types'
 import { LookPage } from './Look'
 import { Labels, Rules } from './Panels'
-import { cleanHtml, prefs, store, useStore } from './ui'
+import { cleanHtml, download, prefs, store, useStore } from './ui'
 
 declare const __VERSION__: string
 type Page = Exclude<Dialog, 'commands'>
@@ -131,6 +131,7 @@ function CalendarPage() {
   const s = useStore()
   return <>
     <Row name="Týden začíná"><select value={s.opt('sunday') ? '1' : ''} onChange={e => s.setOpt('sunday', !!e.target.value)}><option value="">V pondělí</option><option value="1">V neděli</option></select></Row>
+    <Choice k="calendarView" name="Zobrazení" list={[['month', 'Měsíc'], ['week', 'Týden'], ['day', 'Den']]} />
     <Choice k="eventMinutes" name="Délka nové události" list={[[15, '15 minut'], [30, '30 minut'], [60, 'Hodina'], [90, 'Hodina a půl'], [120, '2 hodiny']]} />
     <Choice k="eventRemind" name="Upozornění u nové události" list={[[-1, 'Žádné'], [0, 'Při začátku'], [5, '5 minut předem'], [15, '15 minut předem'], [60, 'Hodinu předem'], [1440, 'Den předem']]} />
     <Row name="Barva nové události"><input type="color" value={s.opt('eventColor')} onChange={e => s.setOpt('eventColor', e.target.value)} /></Row>
@@ -141,14 +142,13 @@ function KeysPage() {
   const list: [string, string][] = [[`${cmd}K`, 'Všechny příkazy'], [`${cmd}N`, 'Nová zpráva'], [`${cmd}F`, 'Hledat'], [`${cmd}P`, 'Vytisknout zprávu'], [`${cmd}Z`, 'Vrátit poslední akci'], [`${cmd},`, 'Nastavení'], [`${cmd}Enter`, 'Odeslat rozepsanou zprávu'], [`${cmd}+ / − / 0`, 'Zvětšit, zmenšit, původní velikost'], ['Šipky', 'Pohyb v seznamu'], ['Del', 'Smazat']]
   const letters: [string, string][] = [['N', 'Nová zpráva'], ['R', 'Odpovědět'], ['A', 'Odpovědět všem'], ['F', 'Přeposlat'], ['E', 'Archivovat'], ['M', 'Přesunout do složky'], ['J / K', 'Další a předchozí zpráva'], ['/', 'Hledat']]
   const table = (l: [string, string][]) => <div className="keys">{l.map(([k, t]) => [<kbd key={k}>{k}</kbd>, <span key={`${k}t`}>{t}</span>])}</div>
-  return <>{table(list)}<h3>Jednou klávesou</h3><Toggle k="hotkeys" name="Zapnout zkratky na jednu klávesu" note="Vypni, když se ti stává, že něco omylem archivuješ." />{store.opt('hotkeys') && table(letters)}</>
+  return <>{table(list)}<h3>Hledání</h3>{table([['od:klára', 'Od koho'], ['komu:petr', 'Komu'], ['předmět:faktura', 'Slovo v předmětu'], ['štítek:rodina', 'Štítek'], ['má:příloha', 'S přílohou'], ['je:nepřečtené', 'Nepřečtené, podobně je:příznak'], ['po:1.12.2026', 'Od tohoto dne'], ['před:24.12.', 'Před tímto dnem'], ['-newsletter', 'Bez tohoto slova, funguje i -od:kino']])}<h3>Jednou klávesou</h3><Toggle k="hotkeys" name="Zapnout zkratky na jednu klávesu" note="Vypni, když se ti stává, že něco omylem archivuješ." />{store.opt('hotkeys') && table(letters)}</>
 }
 function Backup() {
   const s = useStore(), file = useRef<HTMLInputElement>(null)
-  const save = async () => {
-    const d = new Date(), name = `MailPoint nastavení ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, text = s.exportSettings()
-    if (s.backend?.saveText) return s.backend.saveText(name, text).then(f => s.toast(`Uloženo do Stažených: ${f.name}`, undefined, f.path ? { label: 'Ukázat', run: () => s.backend!.reveal?.(f.path!) } : undefined), e => s.toast(String(e.message ?? e)))
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+  const save = () => {
+    const d = new Date(), name = `MailPoint nastavení ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`
+    download(name, s.exportSettings(), 'application/json')
   }
   const load = async (f?: File) => {
     if (!f) return
@@ -156,9 +156,9 @@ function Backup() {
     s.set({ ask: { title: 'Načíst zálohu?', text: 'Položky ze zálohy se přidají k současným. Stejné se přepíšou verzí ze zálohy.', label: 'Načíst', run: () => { try { s.importSettings(text); s.toast('Záloha je načtená.') } catch (e) { s.toast(e instanceof Error ? e.message : String(e)) } } } })
   }
   return <>
-    <p>Záloha obsahuje podpisy, šablony, pravidla, štítky, kalendář, úkoly a volby z nastavení.</p>
+    <p>Záloha obsahuje podpisy, šablony, pravidla, štítky, kontakty, kalendář, úkoly a volby z nastavení.</p>
     <p className="dim">Nejsou v ní zprávy, koncepty, hesla, motiv ani barvy. Pošta zůstává na serveru a po přidání účtu se stáhne znovu.</p>
-    <footer><button className="btn" onClick={() => file.current?.click()}><Upload size={14} />Načíst zálohu…</button><button className="btn primary" onClick={() => void save()}><Download size={14} />Uložit zálohu</button></footer>
+    <footer><button className="btn" onClick={() => file.current?.click()}><Upload size={14} />Načíst zálohu…</button><button className="btn primary" onClick={() => save()}><Download size={14} />Uložit zálohu</button></footer>
     <input ref={file} type="file" accept=".json,application/json" hidden onChange={e => { void load(e.target.files?.[0]); e.target.value = '' }} />
   </>
 }

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, CheckSquare, CircleUser, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Palette, Plus, Search, Settings, Signature, Tag, Terminal, TriangleAlert, X } from 'lucide-react'
+import { CalendarDays, CheckSquare, CircleUser, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Palette, Plus, Search, Settings, Signature, Tag, Terminal, TriangleAlert, Users, X } from 'lucide-react'
 import { Login, Unlock, Welcome } from './Accounts'
 import { Compose } from './Compose'
+import { Contacts, PersonDialog } from './Contacts'
 import { MessageList, MoveDialog, Reader, Sidebar, Toolbar } from './Mail'
 import { Calendar, EventDialog, Tasks } from './Panels'
 import { quietNow } from './core/options'
@@ -19,7 +20,7 @@ export function App() {
   useSize()
   useEffect(() => { s.backend?.zoom?.(zoom) }, [zoom, s.backend])
   useEffect(() => { localStorage.setItem('mailpoint.list', String(width)); localStorage.setItem('mailpoint.listHeight', String(height)) }, [width, height])
-  useEffect(() => { const tick = () => { store.wake(); store.checkReminders(); store.outbox() }; tick(); const t = setInterval(tick, 15_000); return () => clearInterval(t) }, [])
+  useEffect(() => { const tick = () => { store.wake(); store.checkReminders(); store.checkWatches(); store.outbox() }; tick(); const t = setInterval(tick, 15_000); return () => clearInterval(t) }, [])
   useEffect(() => {
     const t = setInterval(() => void store.sync(), minutes * 60_000), online = () => void store.sync()
     let last = Date.now()
@@ -86,7 +87,7 @@ export function App() {
     {(style === 'classic' || stacked) && <Toolbar />}
     <div className="body">
       <div className="left"><Sidebar done={() => { setDrawer(false); if (store.ui.section !== 'mail') store.set({ section: 'mail' }) }} />
-        <div className="tabs">{tab('mail', 'Pošta', <Mail size={18} />)}{tab('calendar', 'Kalendář', <CalendarDays size={18} />)}{tab('tasks', 'Úkoly', <CheckSquare size={18} />)}
+        <div className="tabs">{tab('mail', 'Pošta', <Mail size={18} />)}{tab('calendar', 'Kalendář', <CalendarDays size={18} />)}{tab('tasks', 'Úkoly', <CheckSquare size={18} />)}{tab('contacts', 'Kontakty', <Users size={18} />)}
           <Menu title="Více" items={[
             { label: 'Účty', icon: <CircleUser size={14} />, run: () => s.set({ dialog: 'accounts' }) }, { label: 'Podpisy', icon: <Signature size={14} />, run: () => s.set({ dialog: 'signatures' }) },
             { label: 'Pravidla', icon: <ListChecks size={14} />, run: () => s.set({ dialog: 'rules' }) }, { label: 'Štítky', icon: <Tag size={14} />, run: () => s.set({ dialog: 'labels' }) },
@@ -94,11 +95,12 @@ export function App() {
             { label: 'Nastavení', icon: <Settings size={14} />, run: () => s.set({ dialog: 'settings' }) }]}><MoreHorizontal size={18} /></Menu></div></div>
       {drawer && <div className="shade" onClick={() => setDrawer(false)} />}
       {ui.section === 'mail' ? <div className="panes"><div className="listwrap" style={stacked ? { height } : { width }}><MessageList /></div><div className="grip" onPointerDown={drag} /><Reader /></div>
-        : ui.section === 'calendar' ? <Calendar /> : <Tasks />}
+        : ui.section === 'calendar' ? <Calendar /> : ui.section === 'contacts' ? <Contacts /> : <Tasks />}
     </div>
     {stacked && <StatusBar />}
     {ui.section === 'mail' && !ui.composeId && !s.current && <button className="fab" aria-label="Nová zpráva" onClick={() => s.newDraft()}><Plus size={24} /></button>}
     {compose}
+    {ui.person && <PersonDialog key={ui.person.id} person={ui.person} />}
     {ui.event && <EventDialog key={ui.event.id} event={ui.event} />}
     {ui.dialog === 'commands' ? <Commands /> : ui.dialog && <SettingsWindow page={ui.dialog} />}{ui.moving && <MoveDialog ids={ui.moving} />}
     {locked && <Unlock key={locked.id} account={locked} />}

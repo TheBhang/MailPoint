@@ -60,7 +60,20 @@ async fn full_flow() {
     assert_eq!(find(&e.call("mail.list", json!({})).await.unwrap(), "Příloha")["folder"], "inbox");
 
     let r = e.call("mail.send", json!({"accountId":account,"to":"x@b.example","subject":"Re: Příloha","body":"Díky","replyTo":id,"files":[{"name":"č.txt","data":"QUJD"}]})).await.unwrap();
-    assert_eq!(r["warning"], Value::Null);
+    assert_eq!(r["warning"], Value::Null); assert_eq!(r["thread"], "one@a.example");
+    let r = e.call("mail.send", json!({"accountId":account,"to":"x@b.example","subject":"Hlidat","body":"?"})).await.unwrap();
+    e.call("mail.sync", json!({"full":false})).await.unwrap();
+    assert_eq!(find(&e.call("mail.list", json!({})).await.unwrap(), "Hlidat")["thread"], r["thread"], "odpověď se pozná podle konverzace");
+    // Odhlášení: hlavička se uloží při stažení, u dříve stažené zprávy se dočte.
+    assert_eq!(e.call("mail.unsubscribe", json!({"id":id})).await.unwrap(), Value::Null);
+    raw.append("INBOX", None, None, "From: news@a.example\r\nSubject: Letak\r\nMessage-ID: <letak@a.example>\r\nList-Unsubscribe: <mailto:off@b.example?subject=pryc>\r\n\r\nakce").await.unwrap();
+    e.call("mail.sync", json!({"full":false})).await.unwrap();
+    let letak = find(&e.call("mail.list", json!({})).await.unwrap(), "Letak")["id"].clone();
+    for _ in 0..2 {
+        assert_eq!(e.call("mail.unsubscribe", json!({"id":letak})).await.unwrap(), json!({"kind":"mail","target":"off@b.example","url":null}));
+        assert_eq!(rusqlite::Connection::open(dir.join("mail.db")).unwrap().execute("UPDATE messages SET unsub=NULL WHERE subject='Letak'", []).unwrap(), 1);
+    }
+    assert_eq!(e.call("mail.unsubscribeNow", json!({"id":letak})).await.unwrap()["warning"], Value::Null);
     raw.append("INBOX", None, None, "From: n@a.example\r\nSubject: Nova\r\nMessage-ID: <new@a.example>\r\n\r\nahoj").await.unwrap();
     let r = e.call("mail.sync", json!({})).await.unwrap();
     assert_eq!(r["newIds"].as_array().unwrap().len(), 1);
@@ -118,6 +131,7 @@ async fn full_flow() {
     assert_eq!(n(&e.call("mail.list", json!({})).await.unwrap()), 300);
     assert_eq!(e.call("mail.search", json!({"text":"KUN 419x"})).await.unwrap().as_array().unwrap().len(), 1);
     assert_eq!(e.call("mail.search", json!({"text":"kun 5x"})).await.unwrap().as_array().unwrap().iter().count(), 30);
+    assert_eq!(e.call("mail.search", json!({"text":"kun 5x -15x"})).await.unwrap().as_array().unwrap().len(), 27);
     let r = e.call("mail.searchServer", json!({"text":"Historie 7x"})).await.unwrap();
     assert_eq!(r["errors"], json!([])); assert!(r["found"].as_u64().unwrap() >= 1);
     let fl = e.call("folders.list", json!({})).await.unwrap();

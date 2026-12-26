@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { summarize } from './assistant'
-import { Store } from './store'
+import { Store, findDate } from './store'
 
 const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v) } } }
 
@@ -56,5 +56,12 @@ describe('Store', () => {
   })
   it('výtah vybere podstatné věty', () => {
     expect(summarize(new Store().visible[0]).join(' ')).toContain('do pátku')
+  })
+  it('hledá podle data a umí slovo vyloučit', () => {
+    const s = new Store(), m = { ...s.data.messages[0], fromName: 'Klára', fromAddress: 'k@x.example', to: 'petr@x.example', cc: '', subject: 'Rozpočet', body: 'na léto', date: +new Date(2026, 11, 24, 10) }
+    const ok = (q: string) => s.matches(m, q)
+    for (const q of ['po:24.12.2026', 'po:2026-12-24', 'pred:25.12.2026', 'komu:petr', '-od:máma', '-kino', 'rozpočet -zima', 'po:2', '-']) expect([q, ok(q)]).toEqual([q, q !== '-'])
+    for (const q of ['po:25.12.2026', 'pred:24.12.2026', '-komu:petr', '-od:klára', '-léto', 'rozpočet -petr', '-po:1.12.2026']) expect([q, ok(q)]).toEqual([q, false])
+    expect(findDate('24.12.', new Date(2027, 0, 5))).toBe(+new Date(2026, 11, 24)); expect(findDate('31.2.2026')).toBeUndefined()
   })
 })

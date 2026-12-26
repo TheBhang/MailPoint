@@ -128,4 +128,29 @@ describe('První spuštění', () => {
     accounts = []; await s.connect(f.backend)
     expect([s.live, s.ui.welcome]).toEqual([false, 'add'])
   })
+  it('hlídá odpověď a připomene se jen jednou', async () => {
+    const s = new Store(), f = fake(), call = f.backend.call, said: string[] = [], day = 86_400_000
+    f.backend.call = (async (m: string, p?: object) => m === 'mail.send' ? (await call(m, p), { thread: 'T' }) : call(m, p)) as Backend['call']
+    await s.connect(f.backend); await idle(s); s.remind = (a, b) => said.push(`${a}: ${b}`)
+    const write = async (subject: string) => { s.newDraft({ to: 'Bob <B@b.example>', subject, watchDays: 3 }); s.send(s.ui.composeId!); await vi.waitFor(() => expect(s.data.watches!.some(w => w.subject === subject)).toBe(true)); await idle(s) }
+    await write('Nabídka'); await write('Dotaz')
+    s.change({ watches: s.data.watches!.map(w => w.subject === 'Dotaz' ? { ...w, thread: 'přepsaný' } : w) })
+    f.world.list.push(mail('s', { folder: 'sent', subject: 'Nabídka', to: 'b@b.example', thread: 'T', date: Date.now() }), mail('jiná', { thread: 'Q', fromAddress: 'b@b.example', date: Date.now() }), mail('vlastní', { thread: 'T', fromAddress: 'ME@x.example', date: Date.now() }))
+    await s.sync(true)
+    s.checkWatches(); expect(s.data.watches).toHaveLength(2)
+    expect([s.count('waiting'), s.watchOf(s.message('s')!)?.subject]).toEqual([1, 'Nabídka'])
+    s.checkWatches(Date.now() + 4 * day); s.checkWatches(Date.now() + 5 * day)
+    expect(said).toEqual(['Zatím bez odpovědi: Nabídka · b@b.example', 'Zatím bez odpovědi: Dotaz · b@b.example'])
+    // Odpověď se pozná podle konverzace, a když ji server přepsal, podle předmětu a odesílatele.
+    f.world.list.push(mail('r', { thread: 'T', subject: 'úplně jiný', date: Date.now() }), mail('d', { thread: 'W', subject: 'RE: Re: Dotaz', fromAddress: 'b@b.example', date: Date.now() }))
+    await s.sync(true); s.checkWatches(); expect(s.data.watches).toEqual([])
+  })
+  it('kontakty mají v našeptávání přednost a nezdvojí se', async () => {
+    const s = new Store(), f = fake(); await s.connect(f.backend); await idle(s)
+    s.contacts = [{ address: 'e@x.example', name: 'z pošty' }, { address: 'o@x.example', name: 'O' }]
+    s.savePerson({ id: 'p', name: 'Eva', emails: ['e@x.example', 'e2@x.example'] })
+    expect(s.book.map(c => `${c.name} ${c.address}`)).toEqual(['Eva e@x.example', 'Eva e2@x.example', 'O o@x.example'])
+    await s.syncState(true); const t = new Store(); await t.connect(f.backend); expect(t.person('E2@x.example')?.name).toBe('Eva')
+    const z = new Store(); z.importSettings(s.exportSettings()); expect(z.data.people).toHaveLength(1)
+  })
 })

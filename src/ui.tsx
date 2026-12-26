@@ -129,3 +129,10 @@ export function Avatar({ name, size = 30 }: { name: string; size?: number }) {
 export const toInput = (t: number) => { const d = new Date(t); return new Date(t - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
 export const time = (t: number) => new Date(t).toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' })
 export const dayKey = (t: number) => new Date(t).toDateString()
+export const WAIT: [number, string][] = [[1, 'za den'], [3, 'za 3 dny'], [7, 'za týden'], [14, 'za 2 týdny']]
+/** Uloží text do Stažených, v prohlížeči ho stáhne. */
+export function download(name: string, text: string, type: string) {
+  const b = store.backend
+  if (b?.saveText) return void b.saveText(name, text).then(f => store.toast(`Uloženo do Stažených: ${f.name}`, undefined, f.path ? { label: 'Ukázat', run: () => b.reveal?.(f.path!) } : undefined), e => store.toast(String(e.message ?? e)))
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+}

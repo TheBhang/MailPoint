@@ -12,7 +12,7 @@ export const OPTIONS = {
   // Oznámení
   badge: true, notifySubject: true, quiet: false, quietFrom: '22:00', quietTo: '07:00',
   // Kalendář
-  sunday: false, eventMinutes: 60, eventRemind: 15 as number, eventColor: '#2bb3a3',
+  calendarView: 'month' as 'month' | 'week' | 'day', sunday: false, eventMinutes: 60, eventRemind: 15 as number, eventColor: '#2bb3a3',
 }
 export type Options = typeof OPTIONS
 export interface Option { id: string; value: unknown }

@@ -26,6 +26,19 @@
     fill(one('.search input'), 'tajemstvi-xyz'); await wait(500); say('hledani', one('.empty')?.innerText); fill(one('.search input'), '')
     const list = await invoke('call', { method: 'mail.list', params: {} }), pdf = list.find(m => m.subject === 'Smlouva')
     say('priloha', await invoke('save_attachment', { id: pdf.id, index: pdf.attachments[0].index }))
+    // Kontakty a kalendář: načtení souborů, týden, přetažení události.
+    const drop = async (q, name, text) => { const i = await until(() => one(q)), d = new DataTransfer(); d.items.add(new File([text], name)); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })) }
+    button('Kontakty').click(); await drop('[data-contacts]', 'k.vcf', 'BEGIN:VCARD\nFN:Zkušební Osoba\nEMAIL:osoba@b.example\nEND:VCARD')
+    ;(await until(() => all('.prow').find(x => x.innerText.includes('Zkušební Osoba')))).click(); say('kontakt', (await until(() => one('.phead'))).innerText)
+    button('Kalendář').click(); (await until(() => button('Týden'))).click()
+    const den = new Date(), d8 = `${den.getFullYear()}${String(den.getMonth() + 1).padStart(2, '0')}${String(den.getDate()).padStart(2, '0')}`
+    await drop('.page input[type=file]', 'k.ics', `BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:z\nSUMMARY:Zkouška\nDTSTART:${d8}T100000\nDTEND:${d8}T110000\nEND:VEVENT\nEND:VCALENDAR`)
+    const ev = await until(() => all('.event.timed').find(x => x.innerText.includes('Zkouška'))), box = ev.getBoundingClientRect(), at = y => ({ bubbles: true, button: 0, pointerId: 1, clientX: box.x + 9, clientY: box.y + 9 + y })
+    ev.setPointerCapture = () => {}
+    ev.dispatchEvent(new PointerEvent('pointerdown', at(0))); dispatchEvent(new PointerEvent('pointermove', at(96))); dispatchEvent(new PointerEvent('pointerup', at(96)))
+    say('presun', (await until(() => all('.event.timed').find(x => x.innerText.includes('12:00')))).innerText)
+    button('Pošta').click(); await wait(300)
+    say('odhlaseni', await invoke('call', { method: 'mail.unsubscribe', params: { id: list.find(m => m.subject === 'Newsletter').id } }))
     await invoke('badge', { count: 3 }); await invoke('badge', { count: 0 })
     say('cizi cesta', await invoke('reveal', { path: '/etc/passwd' }).then(() => 'POVOLENO', e => e))
     await say('schovat', null, true); await wait(1500); say('schovano', document.visibilityState)

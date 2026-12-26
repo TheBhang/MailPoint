@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { occurrences, parseIcs } from './calendar'
+import { columns, occurrences, parseIcs, toIcs } from './calendar'
 import { Store } from './store'
 
 const at = (y: number, m: number, d: number, h = 9) => +new Date(y, m - 1, d, h)
@@ -26,5 +26,20 @@ describe('Kalendář', () => {
     s.change({ events: [event({ title: 'Schůzka', start: now + 20 * 60_000, end: now + 30 * 60_000, remind: 15 })], tasks: [{ id: 't', title: 'Úkol', done: false, due: now + 60_000 }] })
     s.checkReminders(now + 30_000); expect(got).toEqual([]); s.checkReminders(now + 6 * 60_000); s.checkReminders(now + 7 * 60_000)
     expect(got).toEqual(['Schůzka', 'Úkol: Úkol'])
+  })
+  it('překrývající se události dá vedle sebe', () => {
+    const e = (id: string, a: number, b: number) => event({ id, start: at(2026, 1, 5, a), end: at(2026, 1, 5, b) })
+    expect(columns([e('c', 11, 13), e('a', 9, 12), e('b', 9, 10), e('d', 10, 11), e('e', 13, 14)]).map(x => [x.e.id, x.col, x.cols])).toEqual([['a', 0, 2], ['b', 1, 2], ['d', 1, 2], ['c', 1, 2], ['e', 0, 1]])
+    expect(columns([event({ id: 'x', end: at(2020, 1, 31) }), event({ id: 'y', start: at(2020, 1, 31) + 600_000, end: at(2020, 1, 31, 10) })]).map(x => x.col)).toEqual([0, 1])
+  })
+  it('export .ics jde načíst zpátky', () => {
+    const l = [event({ id: 'a', title: 'Oběd, velmi; dlouhý', notes: 'x\ny' }), event({ id: 'b', repeat: 'week', until: at(2020, 3, 1) }), event({ id: 'c', allDay: true, start: at(2020, 2, 1, 0), end: at(2020, 2, 3, 0) })]
+    const back = parseIcs(toIcs(l as any)); expect(back.skipped).toBe(0)
+    expect(back.events.map(e => [e.id, e.title, e.start, e.end, e.notes, e.repeat, e.until, e.allDay])).toEqual(l.map((e: any) => [`ics:${e.id}`, e.title, e.start, e.end, e.notes, e.repeat, e.until, e.allDay]))
+  })
+  it('pozvánku přidá, zruší a nezdvojí', () => {
+    const s = new Store(), ics = toIcs([event({ id: 'q', title: 'Porada' })] as any), n = s.data.events.length
+    expect(s.importInvite(ics)).toContain('Přidáno do kalendáře: Porada'); s.importInvite(ics); expect(s.data.events).toHaveLength(n + 1)
+    expect(s.importInvite(ics.replace('VERSION:2.0', 'VERSION:2.0\r\nMETHOD:CANCEL'))).toContain('zmizela'); expect(s.data.events).toHaveLength(n)
   })
 })

@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Archive, ArrowLeft, CalendarPlus, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Inbox, Printer,
+  Archive, ArrowLeft, CalendarPlus, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Hourglass, Inbox, Printer, UserPlus,
   ListChecks, Mail as MailIcon, MailOpen, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, ListTree, Star, Tag, Trash2, X, Zap,
 } from 'lucide-react'
 import { summarize } from './core/assistant'
+import { bare } from './core/contacts'
 import { ROWS } from './core/options'
 import { fmtDateTime, parseView } from './core/store'
 import { FOLDERS, uid, type Filter, type Folder, type Message, type Role, type View } from './core/types'
-import { Avatar, cleanHtml, dayKey, isPhone, laterTimes, look, prefs, Menu, Modal, Popup, Split, store, time, toInput, useStore, type Item } from './ui'
+import { Avatar, cleanHtml, dayKey, isPhone, laterTimes, look, prefs, Menu, Modal, Popup, Split, store, time, toInput, useStore, WAIT, type Item } from './ui'
 
 const icons: Record<Role, typeof Inbox> = { inbox: Inbox, sent: Send, drafts: FileText, archive: Archive, spam: ShieldX, trash: Trash2 }
 const Dot = ({ color }: { color: string }) => <span className="dot" style={{ background: color }} />
@@ -57,7 +58,7 @@ export function Toolbar() {
     <Split primary icon={<Plus size={i} />} label="Nový" hint="N" run={() => s.newDraft()} items={[
       { label: 'Zpráva', icon: <MailIcon size={14} />, run: () => s.newDraft() },
       { label: 'Událost', icon: <CalendarPlus size={14} />, run: () => s.newEvent() },
-      { label: 'Úkol', icon: <CheckSquare size={14} />, run: () => s.set({ section: 'tasks' }) }]} />
+      { label: 'Úkol', icon: <CheckSquare size={14} />, run: () => s.set({ section: 'tasks' }) }, { label: 'Kontakt', icon: <UserPlus size={14} />, run: () => s.editPerson() }]} />
     <Split icon={<RefreshCw size={i} className={s.ui.syncing ? 'spin' : ''} />} label="Obnovit" disabled={s.ui.syncing} run={() => s.refresh()} />
     <Split icon={<Reply size={i} />} label="Odpovědět" hint="R" disabled={!m} run={() => m && s.respond('reply', m)} items={[...replies(m).map(r => ({ label: `Šablona: ${r.title}`, run: () => m && s.respond('reply', m, r.text) })), { label: 'Upravit šablony…', run: () => s.set({ dialog: 'templates' }) }]} />
     <Split icon={<ReplyAll size={i} />} label="Odpovědět všem" hint="A" disabled={!m} run={() => m && s.respond('all', m)} />
@@ -134,6 +135,7 @@ export function Sidebar({ done }: { done: () => void }) {
     <div className="group"><Star size={15} />Oblíbené</div>
     {row('all', 'Vše doručené', <Inbox size={15} />)}{row('unread', 'Nepřečtené', <MailIcon size={15} />)}
     {row('flagged', 'S příznakem', <Flag size={15} />)}{row('snoozed', 'Odložené', <Clock size={15} />)}
+    {(!!s.data.watches?.length || s.ui.view === 'waiting') && row('waiting', 'Čeká na odpověď', <Hourglass size={15} />)}
     {s.data.accounts.map(a => {
       const on = open.includes(a.id)
       return <div key={a.id}>
@@ -252,7 +254,7 @@ export function MessageList() {
         if ('head' in l) return <h3 key={`h${l.head}`} style={{ top: l.top, height: headH }}>{l.head}</h3>
         const m = l.m, on = picked.has(m.id)
         const outgoing = m.folder === 'sent' || m.folder === 'drafts'
-        const who = outgoing ? m.to || 'Bez příjemce' : m.fromName
+        const who = outgoing ? m.to.split(/,\s*/).map(x => s.person(bare(x))?.name ?? x).join(', ') || 'Bez příjemce' : m.fromName
         return <div key={m.id} role="button" tabIndex={0} style={{ top: l.top, height: rowH }} className={`row${on ? ' on' : ''}${m.unread ? ' unread' : ''}`} aria-pressed={on} draggable={m.folder !== 'drafts'}
           onDragStart={e => { if (!on) s.set({ selection: [m.id] }); e.dataTransfer.setData('text/x-mailpoint', m.id); e.dataTransfer.effectAllowed = 'move' }}
           onClick={e => e.shiftKey ? range(m) : open(m, e.metaKey || e.ctrlKey)}
@@ -289,7 +291,10 @@ function People({ list }: { list: string }) {
 export function HtmlMail({ html, images }: { html: string; images: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const doc = useMemo(() => {
-    const clean = cleanHtml(html)
+    // U odkazu ukázat skutečnou adresu; text zprávy může tvrdit něco jiného.
+    const box = document.createElement('template'); box.innerHTML = cleanHtml(html)
+    box.content.querySelectorAll('a[href]').forEach(a => a.setAttribute('title', a.getAttribute('href')!.slice(0, 300)))
+    const clean = box.innerHTML
     return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:${images ? ' https:' : ''}; style-src 'unsafe-inline'; font-src data:; form-action 'none'"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${FALLBACK}html{overflow-y:hidden}body{margin:16px;font:14px/1.55 -apple-system,"Segoe UI",sans-serif;color:#1d1f23;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>${clean}`
   }, [html, images])
   const fit = () => { const f = frame.current, h = f?.contentDocument?.documentElement; if (f && h) { f.style.height = '0'; f.style.height = `${h.scrollHeight + 4 + (h.scrollWidth > h.clientWidth ? 16 : 0)}px` } }
@@ -297,6 +302,15 @@ export function HtmlMail({ html, images }: { html: string; images: boolean }) {
   return <iframe ref={frame} title="Obsah zprávy" className="html" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={doc} onLoad={fit} />
 }
 
+interface Unsub { kind: 'click' | 'mail' | 'web'; target: string; url: string | null }
+/** Odhlášení odběru. Nic neodejde bez potvrzení. */
+function leave(m: Message, u: Unsub) {
+  const text = { click: `MailPoint pošle na ${u.target} žádost o odhlášení.`, mail: `Z adresy ${store.account(m.accountId)?.address} odejde na ${u.target} zpráva s žádostí o odhlášení.`, web: `V prohlížeči se otevře stránka ${u.target}, kde odhlášení dokončíš.` }[u.kind]
+  store.set({ ask: { title: 'Odhlásit odběr?', text: `${text} Udělej to jen u odesílatele, kterého znáš.`, label: u.kind === 'web' ? 'Otevřít stránku' : 'Odhlásit', run: () => {
+    if (u.kind === 'web') return void window.open(u.url!, '_blank', 'noopener')
+    store.backend!.call('mail.unsubscribeNow', { id: m.id }).then(() => { store.markOff(m.fromAddress); store.toast('Žádost o odhlášení odešla. Může trvat pár dní, než zprávy přestanou chodit.') }, e => store.toast(`Odhlášení se nepovedlo: ${e.message ?? e}`))
+  } } })
+}
 export function Reader() {
   const s = useStore(), m = s.current
   const [summary, setSummary] = useState<string>()
@@ -310,12 +324,22 @@ export function Reader() {
     store.backend!.call<{ text: string; html: string | null; note: string | null }>('mail.body', { id }).then(b => on && setFull({ id, ...b }), e => on && setFull({ id, text: '', error: String(e.message ?? e) }))
     return () => { on = false }
   }, [id, draft])
+  const [unsub, setUnsub] = useState<Unsub & { id: string }>(), ready = full?.id === id && !!full?.html && m?.folder !== 'sent' && m?.folder !== 'spam' && m?.folder !== 'trash'
+  useEffect(() => {
+    if (!id || !ready || !store.live) return
+    let on = true
+    store.backend!.call<Unsub | null>('mail.unsubscribe', { id }).then(u => on && u && setUnsub({ ...u, id }), () => {})
+    return () => { on = false }
+  }, [id, ready])
   const style = look()
   if (!m) return <main className="reader blank">{style === 'focus' && s.ui.selection.length > 1 && <FocusBar />}{style === 'clean' && <Actions />}<MailIcon size={42} strokeWidth={1} /><p>{s.ui.selection.length > 1 ? `Vybráno zpráv: ${s.ui.selection.length}` : 'Vyber zprávu ze seznamu.'}</p></main>
   const ids = [m.id], loaded = full?.id === m.id ? full : undefined, html = s.live && !s.opt('plain') ? draft ? m.html : loaded?.html : undefined
   const download = (i: number) => s.live ? void s.backend!.saveAttachment(m.id, m.attachments[i].index ?? i).then(f => s.toast(`Uloženo do Stažených: ${f.name}`, undefined, f.path && s.backend?.reveal ? { label: 'Ukázat', run: () => s.backend!.reveal!(f.path!) } : undefined), e => s.toast(String(e.message ?? e))) : s.toast('Ukázková příloha nemá obsah.')
   const thread = m.thread ? s.data.messages.filter(x => x.thread === m.thread && x.accountId === m.accountId && x.folder !== 'trash').sort((a, b) => a.date - b.date) : []
   const trusted = prefs.get('trusted').split('\n'), show = images === m.id || (s.opt('images') === 'always' || trusted.includes(m.fromAddress.toLowerCase())) && m.folder !== 'spam'
+  const watch = s.watchOf(m), invite = m.attachments.findIndex(a => /\.ics$/i.test(a.name)), gone = s.data.options?.find(o => o.id === `off:${m.fromAddress.toLowerCase()}`)?.value as number | undefined
+  const accept = () => s.live ? void s.backend!.call<{ data: string }>('mail.attachment', { id: m.id, index: m.attachments[invite].index ?? invite })
+    .then(f => s.toast(s.importInvite(new TextDecoder().decode(Uint8Array.from(atob(f.data), c => c.charCodeAt(0)))), undefined, { label: 'Kalendář', run: () => s.set({ section: 'calendar' }) }), e => s.toast(String(e.message ?? e))) : s.toast('Ukázková příloha nemá obsah.')
   const serverDraft = m.folder.startsWith('x:') && s.folderTitle(m.accountId, m.folder) === 'Koncepty na serveru'
   return <main className="reader" aria-label="Zpráva">
     {style === 'focus' && <FocusBar />}{style === 'clean' && <Actions />}
@@ -328,13 +352,16 @@ export function Reader() {
     </div>
     <div className="title"><h2>{m.subject || '(bez předmětu)'}</h2>
       {(loaded?.text || m.body).length > 280 && <button className="btn small" onClick={() => setSummary(summary === m.id ? undefined : m.id)} aria-expanded={summary === m.id}><ListTree size={14} />Shrnout</button>}
+      {m.folder === 'sent' && !watch && <Menu title="Připomenout, když nepřijde odpověď" className="btn small" items={WAIT.map(([d, t]) => ({ label: `Připomenout ${t}`, run: () => s.watch(m, d) }))}><Hourglass size={14} />Hlídat odpověď</Menu>}
       <span className="chips"><span className="chip">{s.folderTitle(m.accountId, m.folder)}</span>
         {m.labelIds.map(id => { const l = s.label(id); return l && <span className="chip" key={id} style={{ background: l.color, color: '#14161a' }}>{l.name}<button aria-label={`Odebrat štítek ${l.name}`} onClick={() => s.toggleLabel(id, ids)}><X size={12} /></button></span> })}
         <Menu title="Přidat štítek" className="icon" items={labelItems(ids)}><Tag size={15} /></Menu></span>
     </div>
-    <div className="from"><Avatar name={m.fromName} size={42} /><div><strong>{m.fromName}</strong> {m.fromName !== m.fromAddress && <span className="dim">{m.fromAddress}</span>}<br /><span className="dim">komu</span> {m.to ? <People key={`${m.id}t`} list={m.to} /> : '–'}{m.cc && <><span className="dim">, kopie</span> <People key={`${m.id}c`} list={m.cc} /></>}</div>
+    <div className="from"><Avatar name={m.fromName} size={42} /><div><strong>{m.fromName}</strong> {m.fromName !== m.fromAddress && <span className="dim">{m.fromAddress}</span>}
+      {gone ? <span className="dim off">Odhlášeno {new Date(gone).toLocaleDateString('cs-CZ')}</span> : unsub?.id === m.id && unsub.kind && <button className="more off" onClick={() => leave(m, unsub)}>Odhlásit odběr</button>}<br /><span className="dim">komu</span> {m.to ? <People key={`${m.id}t`} list={m.to} /> : '–'}{m.cc && <><span className="dim">, kopie</span> <People key={`${m.id}c`} list={m.cc} /></>}</div>
       <div className="when"><time>{fmtDateTime(m.date)}</time><span>
         <button className="icon" title="Odpovědět" aria-label="Odpovědět na zprávu" onClick={() => s.respond('reply', m)}><Reply size={16} /></button>
+        {m.folder !== 'sent' && !draft && !s.person(m.fromAddress) && <button className="icon noprint" title="Uložit odesílatele do kontaktů" aria-label="Uložit odesílatele do kontaktů" onClick={() => s.editPerson({ name: m.fromName === m.fromAddress ? '' : m.fromName, emails: [m.fromAddress.toLowerCase()] })}><UserPlus size={16} /></button>}
         <button className="icon" title="Přeposlat" aria-label="Přeposlat zprávu" onClick={() => s.respond('forward', m)}><Forward size={16} /></button>
         <button className="icon noprint" title="Vytisknout" aria-label="Vytisknout zprávu" onClick={() => s.backend ? s.backend.print() : window.print()}><Printer size={16} /></button></span></div>
     </div>
@@ -344,6 +371,9 @@ export function Reader() {
     <div className="scroll">
       {summary === m.id && <div className="summary"><h3><ListTree size={14} />Hlavní body</h3><ul>{summarize({ ...m, body: loaded?.text || m.body }).map(x => <li key={x}>{x}</li>)}</ul><p className="dim">Věty jsou vybrané přímo ze zprávy.</p></div>}
       {(loaded?.error || loaded?.note) && <p className="error">{loaded.error ?? loaded.note}</p>}
+      {watch && <p className="remote watch"><Hourglass size={14} />{watch.due ? `Do ${new Date(watch.until).toLocaleDateString('cs-CZ')} nepřišla odpověď.` : `Čekáš na odpověď. Připomenutí přijde ${new Date(watch.until).toLocaleDateString('cs-CZ')}.`}
+        <button className="btn small" onClick={() => s.respond('reply', m, 'Dobrý den,\n\njen se připomínám se zprávou níže. Budu rád za odpověď.')}>Napsat připomenutí</button><button className="btn small" onClick={() => s.unwatch(watch.id)}>Už nehlídat</button></p>}
+      {invite >= 0 && <p className="remote"><CalendarPlus size={14} />Zpráva obsahuje pozvánku.<button className="btn small" onClick={accept}>Přidat do kalendáře</button></p>}
       {serverDraft && <p className="remote">Tohle je rozepsaná zpráva z jiného programu.<button className="btn small" onClick={() => s.newDraft({ accountId: m.accountId, to: m.to, cc: m.cc, subject: m.subject, body: loaded?.text ?? m.body })}>Pokračovat v psaní</button></p>}
       {html ? <>{!show && /(src|background)\s*=\s*["']?\s*(https?:)?\/\/|url\(\s*["']?(https?:)?\/\//i.test(html) && <p className="remote">Obrázky z internetu jsou skryté.<button className="btn small" onClick={() => setImages(m.id)}>Zobrazit</button>
         {m.folder !== 'spam' && <button className="btn small" onClick={() => prefs.set('trusted', [...trusted, m.fromAddress.toLowerCase()].filter(Boolean).join('\n'))}>Vždy od odesílatele</button>}</p>}
