@@ -42,6 +42,14 @@ describe.skipIf(!DAV)('Kalendář a kontakty na serveru', () => {
     // Nic nového: žádný další zápis.
     const links = JSON.stringify(a.data.links); await syncRemote(a, call, cal); expect(JSON.stringify(a.data.links)).toBe(links)
   })
+  it('jeden upravený výskyt patří do souboru své řady', async () => {
+    const a = device(), b = device(), t = +new Date(2027, 0, 12, 10), files = async () => (await call<{ changed: { data: string }[] }>('dav.changes', { id: cal.dav, href: cal.href, kind: 'events', known: {} })).changed.filter(x => x.data.includes('UID:serie'))
+    a.change({ events: [event('serie', { repeat: 'week', uid: 'serie' })] }); await syncRemote(a, call, cal)
+    a.change({ events: [...a.data.events.map(e => ({ ...e, skip: [t] })), event('jednou', { uid: 'serie', at: t, start: t + 3_600_000, end: t + 7_200_000 })] }); await syncRemote(a, call, cal); await syncRemote(b, call, cal)
+    expect(await files()).toHaveLength(1); expect(titles(b)).toContain('jednou')
+    b.change({ events: b.data.events.filter(e => e.title !== 'jednou') }); await syncRemote(b, call, cal); await syncRemote(a, call, cal)
+    expect(titles(a)).not.toContain('jednou'); expect((await files())[0].data).toContain('EXDATE'); expect(a.data.events.find(e => e.title === 'serie')!.skip).toEqual([t])
+  })
   it('při úpravě na obou stranách nezahodí nic', async () => {
     const a = device(), b = device()
     a.change({ events: [event('spor')] }); await syncRemote(a, call, cal); await syncRemote(b, call, cal)

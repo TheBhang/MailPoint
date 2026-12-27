@@ -20,6 +20,8 @@ if (draft) {
   on('state-changed', from => { if (from !== 'main') void store.syncState() })
   on('draft-closed', id => void store.draftClosed(id))
   on('open-page', page => store.set({ dialog: page as Dialog }))
+  // Napoprvé je potřeba říct, že zavřením okna aplikace neskončila.
+  on('hidden', () => { if (!localStorage.getItem('mailpoint.hidden')) { localStorage.setItem('mailpoint.hidden', '1'); appBackend.notify!('MailPoint běží dál', 'Hlídá poštu, najdeš ho u hodin. Změnit to jde v Nastavení → Obecné.') } })
   // Windows: okno se jen schová a aplikace skončí, až odejde rozepsaná pošta.
   on('closing', () => { const t = setInterval(() => { if (store.idle) { clearInterval(t); quit() } }, 300) })
 } else void webSession().then(s => s && (s.signedIn ? store.connect(webBackend) : store.set({ login: true })))

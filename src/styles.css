@@ -600,3 +600,26 @@ kbd{font:600 11px/1 var(--mono);color:var(--dim);border:1px solid var(--line);bo
 .event .in{overflow:hidden;text-overflow:ellipsis}
 .event.timed .in{position:absolute;inset:2px 6px}
 .event.timed.short .in{inset:0 6px}
+
+/* Náhled příloh a hosté */
+.files .file{display:flex;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.files .file button{border:0;border-radius:0}
+.files .file button+button{border-left:1px solid var(--line);padding:4px 10px}
+.preview{display:flex;flex-direction:column;align-items:stretch;padding:0;background:#0d1118f2;color:#f3f5f8;outline:0}
+.preview header{display:flex;align-items:center;gap:12px;padding:10px 16px;min-height:56px;background:#151b26}
+.mac-app .preview header{padding-left:88px}
+.preview header strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preview .dim{color:#aab4c2;white-space:nowrap}
+.preview .icon{color:#f3f5f8}.preview .btn{flex:none}
+.preview .stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+.preview .stage img{max-width:calc(100% - 120px);max-height:calc(100% - 40px);background:#fff}
+.preview .stage pre{align-self:stretch;flex:1;max-width:900px;margin:0;padding:20px 24px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);color:var(--text);font:13px/1.55 Menlo,Consolas,monospace;user-select:text;-webkit-user-select:text}
+.pdf{align-self:stretch;flex:1;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:14px;padding:16px 12px}
+.pdf canvas{background:#fff;flex:none}
+.pages{position:absolute;right:18px;bottom:14px;padding:4px 10px;border-radius:8px;background:#151b26}
+.preview .side{position:absolute;left:12px;top:50%;width:42px;height:42px;border-radius:50%;background:#151b26;display:flex;align-items:center;justify-content:center}
+.preview .side.next{left:auto;right:12px}
+.scope{align-self:flex-start}
+.guests{display:flex;flex-direction:column;gap:3px;margin-left:90px}
+.modal .address{position:relative}
+.modal>footer{position:sticky;bottom:-16px;margin:4px -18px -16px;padding:10px 18px 16px;background:var(--panel)}

@@ -735,7 +735,7 @@ impl Engine {
         let plain = SinglePart::plain(o.body);
         let body = match o.html {
             None => match o.calendar {
-                Some(ics) => MultiPart::mixed().multipart(MultiPart::alternative().singlepart(plain).singlepart(SinglePart::builder().header(ContentType::parse("text/calendar; method=REPLY; charset=UTF-8")?).body(ics))),
+                Some(ics) => { let method = ["REQUEST", "CANCEL"].into_iter().find(|m| ics.lines().any(|l| l.trim_end() == format!("METHOD:{m}"))).unwrap_or("REPLY"); MultiPart::mixed().multipart(MultiPart::alternative().singlepart(plain).singlepart(SinglePart::builder().header(ContentType::parse(&format!("text/calendar; method={method}; charset=UTF-8"))?).body(ics))) }
                 None => MultiPart::mixed().singlepart(plain),
             },
             Some(html) => {

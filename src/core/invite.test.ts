@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { eventKey, occurrences, parseIcs, parseInvite, patchIcs, replyIcs, restart, toIcs } from './calendar'
+import { eventKey, inviteIcs, occurrences, parseIcs, parseInvite, patchIcs, replyIcs, restart, toIcs } from './calendar'
 import { parseContacts, toVcf } from './contacts'
 import { Store } from './store'
 import type { CalendarEvent } from './types'
@@ -62,4 +62,48 @@ describe('Pravidla a skupiny', () => {
     const s = new Store(); s.change({ people: [] }); s.importPeople(parseContacts(toVcf([{ id: '1', name: 'Eva', emails: ['eva@x.example', 'e2@x.example'], groups: ['Rodina', 'Práce, Brno'] }, { id: '2', name: 'Jan', emails: ['jan@x.example'], groups: ['Rodina'] }])))
     expect(s.groups).toEqual(['Práce, Brno', 'Rodina']); expect(s.members('Rodina')).toEqual(['eva@x.example', 'jan@x.example'])
   })
+})
+describe('Jeden výskyt a hosté', () => {
+  const at = d(1, 12, 10), row = (p: Partial<CalendarEvent> = {}): CalendarEvent => ({ ...base, id: 'r', uid: 'r', repeat: 'week', ...p })
+  it('úprava jednoho výskytu nechá řadu být', () => {
+    const s = new Store(); s.change({ events: [row({ uid: undefined })] }); s.saveOne('r', at, { title: 'Jinak', start: at + 3_600_000, end: at + 7_200_000 })
+    expect(occurrences(s.data.events, d(1, 1), d(1, 25)).map(e => [e.title, new Date(e.start).getDate(), new Date(e.start).getHours()])).toEqual([['Řada', 5, 10], ['Jinak', 12, 11], ['Řada', 19, 10]])
+    const back = parseIcs(toIcs(s.data.events)).events; expect(occurrences(back, d(1, 1), d(1, 25)).map(e => e.start)).toEqual(occurrences(s.data.events, d(1, 1), d(1, 25)).map(e => e.start))
+  })
+  it('smazání upraveného výskytu se na serveru nevrátí', () => {
+    const r = row({ skip: [at] }), one: CalendarEvent = { ...base, id: 'o', uid: 'r', at, title: 'Jinak', start: at, end: at + 1 }, raw = toIcs([r, one]); expect(raw).not.toContain('EXDATE')
+    const next = patchIcs(raw, [r]); expect(next).toContain('EXDATE'); expect(next).not.toContain('Jinak'); expect(occurrences(parseIcs(next).events, d(1, 1), d(1, 25))).toHaveLength(2)
+  })
+  it('pozvánka, změna a odpověď hosta', async () => {
+    const s = new Store(), sent: any[] = []; s.backend = { kind: 'web', print: () => {}, saveAttachment: async () => ({ name: '' }), call: async (m: string, p: any) => { if (m === 'mail.send') sent.push(p); return undefined as any } }
+    const g = { address: 'petr@x.example', name: 'Petr' }, get = () => s.data.events.find(e => e.id === 'x')!
+    await s.saveWithGuests({ ...base, guests: [g], host: s.data.accounts[0].id })
+    expect(sent[0].to).toBe('petr@x.example'); const i = parseInvite(sent[0].calendar)!; expect([i.method, i.uid, i.people[0].address, i.organizer!.address]).toEqual(['REQUEST', 'x', g.address, s.data.accounts[0].address])
+    const reply = parseInvite(replyIcs(sent[0].calendar, g, 'ACCEPTED'))!, m = s.data.messages[0]
+    s.guestAnswered({ ...m, fromAddress: 'zly@x.example' }, reply); expect(get().guests![0].status).toBeUndefined()
+    s.guestAnswered({ ...m, fromAddress: 'Petr@x.example' }, reply); expect(get().guests![0].status).toBe('ACCEPTED')
+    await s.saveWithGuests({ ...get(), guests: [...get().guests!, { address: 'eva@x.example' }] }); expect(sent).toHaveLength(2); expect(sent[1].to).toBe('eva@x.example')
+    await s.saveWithGuests({ ...get(), start: base.start + 1000 }); expect(sent[2].subject).toContain('Změna'); expect(sent[2].calendar).toContain('SEQUENCE:1')
+    await s.saveWithGuests({ ...get(), guests: [g] }); expect([sent[3].to, parseInvite(sent[3].calendar)!.method]).toEqual(['eva@x.example', 'CANCEL'])
+    await s.cancelWithGuests(get()); expect(sent[4].calendar).toContain('SEQUENCE:3'); expect(s.data.events.some(e => e.id === 'x')).toBe(false)
+  })
+  it('změna a zrušení jednoho termínu dojde hostům', async () => {
+    const s = new Store(), sent: any[] = []; s.backend = { kind: 'web', print: () => {}, saveAttachment: async () => ({ name: '' }), call: async (m: string, p: any) => { if (m === 'mail.send') sent.push(p); return undefined as any } }
+    const b = row({ guests: [{ address: 'petr@x.example', status: 'ACCEPTED' }], host: s.data.accounts[0].id }), get = () => s.data.events.find(e => e.id === 'r')!; s.change({ events: [b] })
+    await s.saveOneWithGuests(b, at, { ...b, start: at, end: at + b.end - b.start, repeat: undefined, color: '#000000' }); expect(sent).toHaveLength(0)
+    s.change({ events: [b] }); await s.saveOneWithGuests(b, at, { ...b, start: at + 3_600_000, end: at + 7_200_000, repeat: undefined })
+    const i = parseInvite(sent[0].calendar)!; expect([i.method, i.uid, i.event!.at, i.event!.start, i.event!.repeat]).toEqual(['REQUEST', 'r', at, at + 3_600_000, undefined])
+    s.guestAnswered({ ...s.data.messages[0], fromAddress: 'petr@x.example' }, parseInvite(replyIcs(sent[0].calendar, { address: 'petr@x.example', name: 'Petr' }, 'DECLINED'))!)
+    expect([s.data.events.find(e => e.at === at)!.guests![0].status, get().guests![0].status]).toEqual(['DECLINED', 'ACCEPTED'])
+    const next = d(1, 19, 10); await s.skipOneWithGuests(get(), next); const c = parseInvite(sent[1].calendar)!; expect([c.method, sent[1].calendar.includes('RECURRENCE-ID')]).toEqual(['CANCEL', true]); expect(get().skip).toEqual([at, next])
+  })
+  it('přijatá změna a zrušení jednoho termínu nahradí původní', () => {
+    const s = new Store(), me = { address: 'a@b.example', name: 'A' }, g = [{ address: 'c@d.example' }], list = () => occurrences(s.data.events, d(1, 1), d(1, 25)).map(e => e.start); s.change({ events: [] })
+    s.importInvite(inviteIcs(row(), me, g, 'REQUEST')); expect(list()).toEqual([d(1, 5, 10), at, d(1, 19, 10)])
+    const one = { ...row({ repeat: undefined, at }), start: at + 3_600_000, end: at + 7_200_000 }
+    s.importInvite(inviteIcs(one, me, g, 'REQUEST')); expect(list()).toEqual([d(1, 5, 10), at + 3_600_000, d(1, 19, 10)])
+    s.importInvite(inviteIcs(one, me, g, 'CANCEL')); expect(list()).toEqual([d(1, 5, 10), d(1, 19, 10)])
+    expect(s.importInvite(inviteIcs({ ...one, at: d(1, 19, 10) }, me, g, 'CANCEL'))).toContain('zmizel'); expect(list()).toEqual([d(1, 5, 10)])
+  })
+  it('kalendář pozvánky nenese upozornění a drží délku řádků', () => { const t = inviteIcs({ ...base, repeat: 'week', remind: 5 }, { address: 'a@b.example', name: 'A "B"' }, [{ address: 'c@d.example' }], 'REQUEST'); expect(t).not.toContain('VALARM'); expect(parseIcs(t).events[0].repeat).toBe('week') })
 })

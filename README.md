@@ -18,11 +18,13 @@ MailPoint se spojuje přímo s tvým poštovním serverem. Nemá vlastní server
 ## Co umí
 
 - **Pošta:** víc účtů, společná doručená pošta, složky, konverzace, štítky, pravidla s výjimkami, připnutí, odložení a hledání jako `od:klára má:příloha`.
+- **Přílohy:** náhled PDF, obrázků a textu přímo v aplikaci.
 - **Psaní:** samostatná okna, podpisy, šablony, naplánované odeslání, vzetí odeslání zpět a připomenutí, když nepřijde odpověď.
 - **Úpravy textu:** oprava češtiny, přeformulování, prodloužení, zkrácení a změna tónu. Funguje bez internetu a bez jazykového modelu.
-- **Kalendář:** měsíc, týden a den, opakování, upozornění a odpovědi na pozvánky.
+- **Kalendář:** měsíc, týden a den, opakování, úprava jednoho termínu, upozornění, pozvání lidí a odpovědi na pozvánky.
 - **Kontakty:** skupiny, import a export `.vcf` a `.csv`.
 - **Synchronizace** kalendáře a kontaktů se Seznamem, iCloudem, Nextcloudem a dalšími servery s CalDAV a CardDAV.
+- **Na pozadí:** spuštění po přihlášení k počítači a hlídání pošty i se zavřeným oknem.
 - **Čtyři motivy** s vlastním rozložením, světlé i tmavé, s volitelnými barvami.
 - **Soukromí:** obrázky z internetu jsou skryté, dokud je nepovolíš, a odběr novinek odhlásíš jedním tlačítkem.
 

@@ -21,6 +21,9 @@ export interface Backend {
   /** Novější verze aplikace, její instalace a nové spuštění. */
   newVersion?(): Promise<Fresh | null>
   update?(): Promise<void>
+  /** Běh po zavření okna a spuštění se systémem; bez hodnoty jen zjistí stav. */
+  background?(on: boolean): void
+  autostart?(on?: boolean): Promise<boolean>
   /** Samostatná okna psaní. */
   openDraft?(id: string): Promise<void>
   closeDraft?(): void
@@ -44,13 +47,15 @@ export const appBackend: Backend = {
   print: () => void invoke('print_page').catch(() => {}),
   newVersion: () => invoke('update_check'),
   update: () => invoke('update_install'),
+  background: on => void invoke('set_background', { on }).catch(() => {}),
+  autostart: on => invoke('autostart', { on: on ?? null }),
   openDraft: id => invoke('open_draft', { id }),
   closeDraft: () => void invoke('close_draft'),
   setTitle: title => void invoke('set_title', { title }).catch(() => {}),
   showMain: page => void invoke('show_main', { page: page ?? null }).catch(() => {}),
 }
 /** Zprávy mezi okny aplikace. Dostanou je všechna okna, adresát si je pozná podle obsahu. */
-export const on = (name: 'state-changed' | 'close-draft' | 'draft-closed' | 'open-page' | 'closing', f: (x: string) => void) => void listen<string>(name, e => f(e.payload))
+export const on = (name: 'state-changed' | 'close-draft' | 'draft-closed' | 'open-page' | 'closing' | 'hidden', f: (x: string) => void) => void listen<string>(name, e => f(e.payload))
 export const quit = () => void invoke('quit_hidden')
 
 async function post(path: string, body: object) {

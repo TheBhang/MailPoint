@@ -2,7 +2,7 @@ import type { Look } from './theme'
 /** Volby, které mění chování. Ukládají se jen odchylky od výchozích hodnot. */
 export const OPTIONS = {
   // Obecné
-  start: 'all' as 'all' | 'unread' | 'calendar' | 'tasks', syncMinutes: 2, hotkeys: true, askTrash: false, updates: true,
+  start: 'all' as 'all' | 'unread' | 'calendar' | 'tasks', syncMinutes: 2, hotkeys: true, askTrash: false, updates: true, background: true,
   // Seznam a vzhled
   density: 'normal' as 'compact' | 'normal' | 'spacious', avatars: true, snippets: false, zoom: 100,
   // Čtení

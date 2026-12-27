@@ -47,6 +47,7 @@ export interface Rule {
   /** Role, nebo `<účet>|<složka>` u vlastní složky. */
   moveTo?: Folder; markRead: boolean; flag: boolean
 }
+export interface Guest { address: string; name?: string; status?: string }
 export interface CalendarEvent {
   id: string; title: string; start: number; end: number; notes: string; color: string; messageId?: string
   allDay?: boolean; repeat?: 'day' | 'week' | 'month' | 'year'; until?: number; place?: string
@@ -54,6 +55,8 @@ export interface CalendarEvent {
   every?: number; days?: number[]; nth?: number; count?: number; skip?: number[]
   /** Původní UID, čas nahrazeného výskytu a kalendář na serveru. */
   uid?: string; at?: number; cal?: string
+  /** Koho jsem pozval(a), z kterého účtu a kolikátá verze pozvánky odešla. */
+  guests?: Guest[]; host?: string; sent?: number
   /** Kolik minut předem upozornit. */
   remind?: number
 }

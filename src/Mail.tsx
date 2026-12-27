@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Archive, ArrowLeft, CalendarCheck, CalendarPlus, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Hourglass, Inbox, Printer, UserPlus,
+  Archive, ArrowLeft, CalendarCheck, CalendarPlus, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Hourglass, Inbox, Printer, UserPlus,
   ListChecks, Mail as MailIcon, MailOpen, MailX, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, ListTree, Star, Tag, Trash2, X, Zap,
 } from 'lucide-react'
 import { summarize } from './core/assistant'
@@ -9,6 +9,7 @@ import { bare } from './core/contacts'
 import { ROWS } from './core/options'
 import { fmtDateTime, parseView } from './core/store'
 import { FOLDERS, uid, type Filter, type Folder, type Message, type Role, type View } from './core/types'
+import { canPreview, Preview } from './Preview'
 import { Avatar, cleanHtml, dayKey, isPhone, laterTimes, look, prefs, Menu, Modal, Popup, Split, store, time, toInput, useStore, WAIT, type Item } from './ui'
 
 const icons: Record<Role, typeof Inbox> = { inbox: Inbox, sent: Send, drafts: FileText, archive: Archive, spam: ShieldX, trash: Trash2 }
@@ -315,7 +316,7 @@ function leave(m: Message, u: Unsub) {
 export function Reader() {
   const s = useStore(), m = s.current
   const [summary, setSummary] = useState<string>()
-  const [snooze, setSnooze] = useState(false), [images, setImages] = useState<string>()
+  const [snooze, setSnooze] = useState(false), [images, setImages] = useState<string>(), [peek, setPeek] = useState<{ id: string; i: number }>()
   const [full, setFull] = useState<{ id: string; text: string; html?: string | null; note?: string | null; error?: string }>()
   // Rozepsané zprávy jsou jen v aplikaci, na serveru by se hledaly marně.
   const id = m?.id, draft = m?.folder === 'drafts'
@@ -367,7 +368,8 @@ export function Reader() {
     </div>
     {thread.length > 1 && <details className="thread"><summary>Konverzace: {thread.length} zpráv{thread.length < 5 ? 'y' : ''}</summary>
       {thread.map(x => <button key={x.id} className={x.id === m.id ? 'on' : ''} onClick={() => s.select(x.id)}><strong>{x.fromName}</strong><span>{x.body.replace(/\s+/g, ' ').slice(0, 120)}</span><time>{fmtDateTime(x.date)}</time></button>)}</details>}
-    {m.attachments.length > 0 && <div className="files">{m.attachments.map((a, i) => <button key={i} title="Stáhnout" onClick={() => download(i)}><FileText size={14} />{a.name} <span className="dim">({a.size})</span></button>)}</div>}
+    {m.attachments.length > 0 && <div className="files">{m.attachments.map((a, i) => s.live && canPreview(a.name) ? <span className="file" key={i}><button title="Zobrazit" onClick={() => setPeek({ id: m.id, i })}><FileText size={14} />{a.name} <span className="dim">({a.size})</span></button><button title="Uložit do Stažených" aria-label={`Uložit ${a.name}`} onClick={() => download(i)}><Download size={14} /></button></span>
+      : <button key={i} title="Uložit do Stažených" onClick={() => download(i)}><FileText size={14} />{a.name} <span className="dim">({a.size})</span></button>)}</div>}
     <div className="scroll">
       {summary === m.id && <div className="summary"><h3><ListTree size={14} />Hlavní body</h3><ul>{summarize({ ...m, body: loaded?.text || m.body }).map(x => <li key={x}>{x}</li>)}</ul><p className="dim">Věty jsou vybrané přímo ze zprávy.</p></div>}
       {(loaded?.error || loaded?.note) && <p className="error">{loaded.error ?? loaded.note}</p>}
@@ -380,6 +382,7 @@ export function Reader() {
         <HtmlMail html={html} images={show} /></> : <article style={s.opt('readSize') === 14 ? undefined : { fontSize: s.opt('readSize') }}>{loaded?.text || m.body || (loaded || draft || !s.live ? <span className="dim">Zpráva nemá žádný text.</span> : '')}</article>}
       {m.folder !== 'sent' && !draft && s.opt('chips') && unsub?.id !== m.id && invite < 0 && !/^(no-?reply|do-?not-?reply|neodpovidat|newsletter|mailer-daemon)/i.test(m.fromAddress) && <div className="replies">{replies(m).map(r => <button className="btn small" key={r.title} onClick={() => s.respond('reply', m, r.text)}>{r.title}</button>)}</div>}
     </div>
+    {peek?.id === m.id && m.attachments[peek.i] && <Preview m={m} index={peek.i} go={i => setPeek({ id: m.id, i })} save={download} close={() => setPeek(undefined)} />}
     {snooze && <SnoozeDialog ids={ids} close={() => setSnooze(false)} />}
   </main>
 }
@@ -397,7 +400,7 @@ function InviteBox({ m, index, ready }: { m: Message; index: number; ready: bool
   const i = useMemo(() => text === undefined ? undefined : parseInvite(text), [text])
   if (!i || !text) return null
   const show = { label: 'Kalendář', run: () => s.set({ section: 'calendar' }) }, e = i.event, me = s.invited(m, i), answer = s.answerOf(i.uid), mine = m.folder === 'sent' || i.organizer?.address === me?.address.toLowerCase()
-  if (i.method === 'REPLY') { const p = i.people[0], a = ANSWERS.find(x => x[0] === p?.status); return p && a ? <p className="remote"><CalendarCheck size={14} /><span><strong>{p.name}</strong> {a[2]}: {i.title}</span></p> : null }
+  if (i.method === 'REPLY') { queueMicrotask(() => s.guestAnswered(m, i)); const p = i.people[0], a = ANSWERS.find(x => x[0] === p?.status); return p && a ? <p className="remote"><CalendarCheck size={14} /><span><strong>{p.name}</strong> {a[2]}: {i.title}</span></p> : null }
   const reply = (a: Answer) => { setBusy(true); s.answerInvite(m, text, a).then(t => s.toast(t, undefined, a === 'DECLINED' ? undefined : show), x => s.toast(String(x.message ?? x))).finally(() => setBusy(false)) }
   const when = e && (e.allDay ? new Date(e.start).toLocaleDateString('cs-CZ') : `${fmtDateTime(e.start)} – ${new Date(e.end).toDateString() === new Date(e.start).toDateString() ? new Date(e.end).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) : fmtDateTime(e.end)}`)
   const have = s.data.events.some(x => x.uid === i.uid || x.id === `ics:${i.uid}`), clash = e && !e.allDay && i.method !== 'CANCEL' ? occurrences(s.data.events, e.start, e.end).find(x => !x.allDay && x.uid !== i.uid && x.end > e.start && x.start < e.end) : undefined

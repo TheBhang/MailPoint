@@ -62,6 +62,8 @@ function take(h: Host, r: Remote, c: Changes) {
       if (r.kind === 'events') {
         const e = x as CalendarEvent, m = mine as CalendarEvent | undefined
         e.color = m?.color ?? r.color ?? e.color; if (m?.messageId) e.messageId = m.messageId
+        // Hosté se na server neposílají, iCloud by jim poslal druhou pozvánku.
+        if (m?.guests) Object.assign(e, { guests: m.guests, host: m.host, sent: m.sent })
       } else if (mine && !old) x = { ...mergePeople([mine as Person], [{ ...fresh as Person }]).people[0], uid: fresh.uid, cal: r.id }
       if (old && mine && dirty(mine.id, old.items[mine.id]) && k.key(mine) !== k.key(x)) {
         lost.push(k.name(mine))
@@ -100,9 +102,12 @@ async function give(h: Host, call: Call, r: Remote) {
     // Mezitím to někdo změnil: položka se při příštím srovnání vrátí.
     if (a.conflict) put({ ...l, etag: '', items: {} }); else forget(l.id)
   }
+  const taken = new Set(links.flatMap(l => Object.keys(l.items)))
   for (const l of links.filter(x => !dead.includes(x))) {
     if (off()) return
     const now = Object.keys(l.items).map(id => have.get(id)).filter((x): x is Item => !!x)
+    // Nově upravený výskyt patří do souboru své řady.
+    const own = now[0]?.uid; if (own) now.push(...mine().filter(x => (x as CalendarEvent).at !== undefined && x.uid === own && !taken.has(x.id) && !now.includes(x)))
     if (now.length === Object.keys(l.items).length && now.every(x => k.key(x) === l.items[x.id])) continue
     const raw = await call<{ etag: string; data: string } | null>('dav.get', { ...at, href: l.href })
     if (off()) return

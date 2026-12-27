@@ -2,7 +2,9 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, MailOpen, MoreHorizontal, Plus, Repeat, Trash2, Upload, X } from 'lucide-react'
 import { columns, occurrences, parseIcs, restart, toIcs } from './core/calendar'
 import type { Options } from './core/options'
-import { fmtDateTime } from './core/store'
+import { AddressInput } from './Compose'
+import { bare } from './core/contacts'
+import { fmtDateTime, splitList, validRecipients } from './core/store'
 import { FOLDERS, uid, type CalendarEvent, type Role, type Rule } from './core/types'
 import { dayKey, download, Menu, Modal, store, time, toInput, useStore } from './ui'
 
@@ -65,7 +67,7 @@ function Month({ days, month, events, open }: { days: Date[]; month: number; eve
 }
 /** Přetažení události na jiný čas nebo den, po čtvrthodinách. */
 function move(e: CalendarEvent, days: number, down: React.PointerEvent<HTMLButtonElement>) {
-  if (down.button || e.repeat || store.readOnly(e)) return
+  if (down.button || store.readOnly(e) || e.guests) return
   const el = down.currentTarget, col = el.parentElement!, all = [...col.parentElement!.querySelectorAll('.hcol')], at = all.indexOf(col), w = col.getBoundingClientRect().width, x = down.clientX, y = down.clientY
   let day = 0, step = 0, on = false
   const start = () => { const t = new Date(e.start); return +new Date(t.getFullYear(), t.getMonth(), t.getDate() + day, t.getHours(), t.getMinutes() + step * 15) }
@@ -81,7 +83,7 @@ function move(e: CalendarEvent, days: number, down: React.PointerEvent<HTMLButto
     el.classList.remove('dragging'); el.style.transform = ''
     const label = el.querySelector('span'); if (label) label.textContent = time(e.start)
     setTimeout(() => { delete el.dataset.moved })
-    if (on && p.type === 'pointerup' && (day || step)) { const t = start(); store.saveEvent({ ...e, start: t, end: t + e.end - e.start }); store.toast(`Přesunuto na ${fmtDateTime(t)}`) }
+    if (on && p.type === 'pointerup' && (day || step)) { const t = start(); const to = { start: t, end: t + e.end - e.start }; if (e.repeat) store.saveOne(e.id, e.start, to); else store.saveEvent({ ...e, ...to }); store.toast(`${e.repeat ? 'Tento výskyt přesunut' : 'Přesunuto'} na ${fmtDateTime(t)}`) }
   }
   addEventListener('pointermove', drag); addEventListener('pointerup', end); addEventListener('pointercancel', end)
 }
@@ -102,7 +104,7 @@ function stretch(e: CalendarEvent, down: React.PointerEvent<HTMLElement>) {
     removeEventListener('pointermove', drag); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop)
     el.classList.remove('dragging'); el.style.height = height; if (label) label.textContent = text ?? ''
     setTimeout(() => { delete el.dataset.moved })
-    if (p.type === 'pointerup' && end !== e.end) { store.saveEvent({ ...e, end }); store.toast(`Konec v ${time(end)}`) }
+    if (p.type === 'pointerup' && end !== e.end) { if (e.repeat) store.saveOne(e.id, e.start, { start: e.start, end }); else store.saveEvent({ ...e, end }); store.toast(`Konec v ${time(end)}`) }
   }
   addEventListener('pointermove', drag); addEventListener('pointerup', stop); addEventListener('pointercancel', stop)
 }
@@ -119,16 +121,31 @@ function Hours({ days, events, open }: { days: Date[]; events: CalendarEvent[]; 
     <div className="hgrid" style={{ ...cols, height: 24 * HOUR }}>
       <div className="axis">{Array.from({ length: 23 }, (_, h) => <span key={h} style={{ top: (h + 1) * HOUR }}>{h + 1}:00</span>)}</div>
       {days.map(d => <div key={+d} className="hcol" title="Kliknutím přidáš událost" onClick={e => { const half = Math.floor((e.clientY - e.currentTarget.getBoundingClientRect().top) / e.currentTarget.getBoundingClientRect().height * 48); s.newEvent(+new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, half * 30), undefined, true) }}>
-        {columns(events.filter(e => !long(e) && on(e, d))).map(({ e, col, cols }) => { const top = pos(e.start, d), height = Math.max(pos(e.end, d) - top, HOUR / 2) - 2; return <EventButton key={`${e.id}${e.start}`} e={e} d={d} grab={x => move(e, days.length, x)} size={!e.repeat && !s.readOnly(e) && e.end <= +dayOf(d, 1) && e.start >= +d ? x => stretch(e, x) : undefined} className={height < 36 ? 'timed short' : 'timed'} style={{ top, height, left: `calc(${100 * col / cols}% + 2px)`, width: `calc(${100 / cols}% - 4px)` }} /> })}
+        {columns(events.filter(e => !long(e) && on(e, d))).map(({ e, col, cols }) => { const top = pos(e.start, d), height = Math.max(pos(e.end, d) - top, HOUR / 2) - 2; return <EventButton key={`${e.id}${e.start}`} e={e} d={d} grab={x => move(e, days.length, x)} size={!s.readOnly(e) && !e.guests && e.end <= +dayOf(d, 1) && e.start >= +d ? x => stretch(e, x) : undefined} className={height < 36 ? 'timed short' : 'timed'} style={{ top, height, left: `calc(${100 * col / cols}% + 2px)`, width: `calc(${100 / cols}% - 4px)` }} /> })}
         {dayKey(+d) === today && <i className="now" style={{ top: pos(now, d) }} />}</div>)}
     </div></div>
 }
 
+const STATUS: Record<string, string> = { ACCEPTED: 'přijde', DECLINED: 'nepřijde', TENTATIVE: 'možná' }
 export function EventDialog({ event }: { event: CalendarEvent }) {
-  const s = useStore(), [e, set] = useState(event)
+  // U opakování jde upravit jeden výskyt, nebo celou řadu. Jeden výskyt je běžnější.
+  const s = useStore(), at = event.repeat ? s.ui.occurrence : undefined, [one, setOne] = useState(at !== undefined && !s.readOnly(event))
+  const only = (): CalendarEvent => ({ ...event, start: at!, end: event.allDay ? +dayOf(new Date(at!), Math.round((event.end - event.start) / DAY)) : at! + event.end - event.start, repeat: undefined })
+  const [e, set] = useState(() => one ? only() : event), [guests, setGuests] = useState((event.guests ?? []).map(g => g.address).join(', ')), [busy, setBusy] = useState(false)
+  const wrong = splitList(guests).length > 0 && !validRecipients(guests), meeting = !one && s.live, had = !!event.guests?.length
+  const post = (work: Promise<unknown>, what: string) => { setBusy(true); work.catch(x => s.toast(`${what} ${x instanceof Error ? x.message : x}`)).finally(() => setBusy(false)) }
+  const save = () => {
+    const next = { ...e, title: e.title.trim(), place: e.place?.trim() || undefined }
+    if (one) return post(s.saveOneWithGuests(event, at!, next), 'Změna neodešla, termín zůstal, jak byl.')
+    const list = meeting ? [...new Set(splitList(guests).map(x => bare(x)))].map(address => event.guests?.find(g => g.address === address) ?? { address, name: s.person(address)?.name ?? s.book.find(c => c.address === address)?.name }) : []
+    if (!list.length && !had) return s.saveEvent(next)
+    post(s.saveWithGuests({ ...next, guests: list, host: e.host ?? s.sender() }), 'Pozvánka neodešla, událost není uložená.')
+  }
+  const cancel = () => had ? post(s.cancelWithGuests(event), 'Zrušení neodešlo, událost zůstala.') : s.removeEvent(event)
   const close = () => s.set({ event: undefined }), bad = !(e.end > e.start), locked = s.readOnly(event), cals = s.places('events')
   const date = (v: string, k: 'start' | 'end') => { const t = new Date(v).getTime(); if (!t) return; set(k === 'start' ? restart(e, t, t + Math.max(e.end - e.start, 0)) : { ...e, end: t }) }
   return <Modal title="Událost" close={close}>
+    {at !== undefined && !locked && <div className="views scope" role="group" aria-label="Co upravit">{([[true, `Jen ${new Date(at).toLocaleDateString('cs-CZ')}`], [false, 'Celá řada']] as [boolean, string][]).map(([v, t]) => <button type="button" key={t} aria-pressed={one === v} className={one === v ? 'on' : ''} onClick={() => { setOne(v); set(v ? only() : event) }}>{t}</button>)}</div>}
     {locked && <p className="dim">Tenhle kalendář je jen pro čtení.</p>}
     <label>Název<input value={e.title} onChange={x => set({ ...e, title: x.target.value })} /></label>
     <label>Místo<input value={e.place ?? ''} onChange={x => set({ ...e, place: x.target.value })} /></label>
@@ -137,7 +154,7 @@ export function EventDialog({ event }: { event: CalendarEvent }) {
       <label>Konec<input type="date" value={toInput(e.end - 1).slice(0, 10)} onChange={x => { const d = new Date(`${x.target.value}T00:00`); if (+d) set({ ...e, end: +new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1) }) }} /></label></>
       : <><label>Začátek<input type="datetime-local" value={toInput(e.start)} onChange={x => date(x.target.value, 'start')} /></label>
         <label>Konec<input type="datetime-local" value={toInput(e.end)} onChange={x => date(x.target.value, 'end')} /></label></>}
-    <label>Opakovat<select value={e.repeat ?? ''} onChange={x => set({ ...e, repeat: (x.target.value || undefined) as CalendarEvent['repeat'], until: undefined, every: undefined, days: undefined, nth: undefined, count: undefined, skip: undefined })}><option value="">Neopakovat</option><option value="day">Každý den</option><option value="week">Každý týden</option><option value="month">Každý měsíc</option><option value="year">Každý rok</option></select></label>
+    {!one && e.at === undefined && <label>Opakovat<select value={e.repeat ?? ''} onChange={x => set({ ...e, repeat: (x.target.value || undefined) as CalendarEvent['repeat'], until: undefined, every: undefined, days: undefined, nth: undefined, count: undefined, skip: undefined })}><option value="">Neopakovat</option><option value="day">Každý den</option><option value="week">Každý týden</option><option value="month">Každý měsíc</option><option value="year">Každý rok</option></select></label>}
     {e.repeat && <>
       <label>{{ day: 'Po dnech', week: 'Po týdnech', month: 'Po měsících', year: 'Po letech' }[e.repeat]}<input type="number" min={1} max={99} value={e.every ?? 1} onChange={x => { const n = Math.min(99, Math.floor(+x.target.value)); set({ ...e, every: n > 1 ? n : undefined }) }} /></label>
       {e.repeat === 'week' && <div className="wdays" role="group" aria-label="Dny v týdnu">{[1, 2, 3, 4, 5, 6, 0].map(d => { const first = new Date(e.start).getDay(), days = e.days ?? [first], on = days.includes(d); return <button type="button" key={d} aria-pressed={on} className={on ? 'on' : ''} disabled={d === first && on} onClick={() => { const next = on ? days.filter(x => x !== d) : [...days, d]; set({ ...e, days: next.length > 1 ? next : undefined }) }}>{['ne', 'po', 'út', 'st', 'čt', 'pá', 'so'][d]}</button> })}</div>}
@@ -145,13 +162,16 @@ export function EventDialog({ event }: { event: CalendarEvent }) {
       <label>Opakovat do<input type="date" value={e.until ? toInput(e.until).slice(0, 10) : ''} onChange={x => { const d = new Date(`${x.target.value}T23:59:59`); set({ ...e, until: +d || undefined, count: undefined }) }} /></label>
       {e.count && <p className="dim">Opakuje se {e.count}×.</p>}</>}
     <label>Upozornit<select value={e.remind ?? ''} onChange={x => set({ ...e, remind: x.target.value === '' ? undefined : +x.target.value })}><option value="">Neupozorňovat</option>{[[0, 'Při začátku'], [5, '5 minut předem'], [15, '15 minut předem'], [60, 'Hodinu předem'], [1440, 'Den předem'], ...(![0, 5, 15, 60, 1440].includes(e.remind ?? 0) ? [[e.remind!, `${e.remind} minut předem`]] : [])].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
-    {(cals.length > 0 || e.cal) && !locked && <label>Kalendář<select value={e.cal ?? ''} onChange={x => { const tone = (id?: string) => cals.find(r => r.id === id)?.color, cal = x.target.value || undefined; set({ ...e, cal, ...([s.opt('eventColor'), tone(e.cal)].includes(e.color) && { color: tone(cal) ?? s.opt('eventColor') }) }) }}>{cals.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}<option value="">Jen v tomto počítači</option></select></label>}
+    {meeting && <><AddressInput label="Pozvat" value={guests} put={setGuests} invalid={wrong} />
+      {had && <div className="guests">{event.guests!.map(g => <span className="dim" key={g.address}>{g.name || g.address}: {STATUS[g.status ?? ''] ?? 'neodpověděl(a)'}</span>)}</div>}
+      {guests.trim() && s.data.accounts.length > 1 && <label>Pozvat z<select value={e.host ?? s.sender()} disabled={had} onChange={x => set({ ...e, host: x.target.value })}>{s.data.accounts.map(a => <option key={a.id} value={a.id}>{a.address}</option>)}</select></label>}</>}
+    {(cals.length > 0 || e.cal) && !locked && !one && <label>Kalendář<select value={e.cal ?? ''} onChange={x => { const tone = (id?: string) => cals.find(r => r.id === id)?.color, cal = x.target.value || undefined; set({ ...e, cal, ...([s.opt('eventColor'), tone(e.cal)].includes(e.color) && { color: tone(cal) ?? s.opt('eventColor') }) }) }}>{cals.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}<option value="">Jen v tomto počítači</option></select></label>}
     {bad && <p className="error">Konec musí být po začátku.</p>}
     <label>Barva<input type="color" value={e.color} onChange={x => set({ ...e, color: x.target.value })} /></label>
     <label>Poznámka<textarea rows={3} value={e.notes} onChange={x => set({ ...e, notes: x.target.value })} /></label>
-    <footer>{s.data.events.some(x => x.id === e.id) && <Fragment>{!locked && (event.repeat && s.ui.occurrence !== undefined ? <Menu title="Smazat událost" className="btn danger" items={[{ label: `Jen ${new Date(s.ui.occurrence).toLocaleDateString('cs-CZ')}`, run: () => s.skipOne(e.id, s.ui.occurrence!) }, { label: 'Všechna opakování', run: () => s.removeEvent(event) }]}>Smazat…</Menu> : <button className="btn danger" onClick={() => s.removeEvent(event)}>Smazat</button>)}</Fragment>}
+    <footer>{s.data.events.some(x => x.id === e.id) && <Fragment>{!locked && (one ? <button className="btn danger" disabled={busy} onClick={() => post(s.skipOneWithGuests(event, at!), 'Zrušení neodešlo, termín zůstal.')}>{had ? 'Zrušit termín' : 'Smazat výskyt'}</button> : <button className="btn danger" disabled={busy} onClick={cancel}>{had ? 'Zrušit schůzku' : 'Smazat'}</button>)}</Fragment>}
       {e.messageId && <button className="btn" onClick={() => s.open(e.messageId!)}><MailOpen size={14} />Zpráva</button>}
-      <button className="btn primary" disabled={bad || locked || !e.title.trim()} onClick={() => s.saveEvent({ ...e, title: e.title.trim(), place: e.place?.trim() || undefined })}>Uložit</button></footer>
+      <button className="btn primary" disabled={bad || locked || busy || meeting && wrong || !e.title.trim()} onClick={save}>{busy ? 'Posílám…' : one ? had ? 'Uložit a poslat' : 'Uložit' : meeting && (guests.trim() || had) ? 'Uložit a poslat' : 'Uložit'}</button></footer>
   </Modal>
 }
 

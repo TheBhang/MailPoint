@@ -2,7 +2,7 @@
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use mailpoint_engine::Engine;
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}};
+use std::{collections::HashMap, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
 use tauri::{webview::NewWindowResponse, AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
@@ -12,6 +12,8 @@ struct Core {
     watchers: Mutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>,
     /// Odkazy mailto: přijaté dřív, než se načetlo rozhraní. None znamená, že už se posílají rovnou.
     mailto: Mutex<Option<Vec<String>>>,
+    /// Po zavření okna běžet dál a hlídat poštu.
+    background: AtomicBool,
 }
 type Res<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String { format!("{e:#}") }
@@ -101,6 +103,37 @@ fn outside(app: &AppHandle) -> impl Fn(Url, tauri::webview::NewWindowFeatures) -
     }
 }
 fn drafts(app: &AppHandle) -> Vec<WebviewWindow> { app.webview_windows().into_iter().filter(|(l, _)| l.starts_with("draft-")).map(|(_, w)| w).collect() }
+
+#[tauri::command]
+fn set_background(core: State<'_, Core>, on: bool) { core.background.store(on, Ordering::Relaxed); }
+#[tauri::command]
+fn autostart(app: AppHandle, on: Option<bool>) -> Res<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    let a = app.autolaunch();
+    match on { Some(true) => a.enable().map_err(err)?, Some(false) if a.is_enabled().unwrap_or(false) => a.disable().map_err(err)?, _ => {} }
+    a.is_enabled().map_err(err)
+}
+/// Ukončení, které počká na rozepsané zprávy a odcházející poštu.
+#[cfg(not(target_os = "macos"))]
+fn finish(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") { w.hide().ok(); }
+    for d in drafts(app) { d.close().ok(); }
+    app.emit("closing", "").ok();
+    let app = app.clone();
+    std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(90)); quit_hidden(app) });
+}
+/// Ikona u hodin: ukáže okno, začne zprávu nebo aplikaci ukončí.
+#[cfg(not(target_os = "macos"))]
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::{menu::{MenuBuilder, MenuItemBuilder}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
+    let item = |id, text| MenuItemBuilder::with_id(id, text).build(app);
+    let menu = MenuBuilder::new(app).item(&item("open", "Otevřít MailPoint")?).item(&item("new", "Nová zpráva")?).separator().item(&item("quit", "Ukončit")?).build()?;
+    TrayIconBuilder::with_id("main").icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?).tooltip("MailPoint").menu(&menu).show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id().as_ref() { "open" => show(app), "new" => open_mailto(app, "mailto:".into()), "quit" => finish(app), _ => {} })
+        .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { show(t.app_handle()) })
+        .build(app)?;
+    Ok(())
+}
 
 async fn update(app: &AppHandle) -> Res<Option<tauri_plugin_updater::Update>> {
     use tauri_plugin_updater::UpdaterExt;
@@ -210,7 +243,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![call, save_attachment, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, open_draft, close_draft, set_title, show_main, quit_hidden, update_check, update_install, #[cfg(debug_assertions)] test_report])
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .invoke_handler(tauri::generate_handler![call, save_attachment, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, open_draft, close_draft, set_title, show_main, quit_hidden, update_check, update_install, set_background, autostart, #[cfg(debug_assertions)] test_report])
         .setup(|app| {
             let engine = Arc::new(open_engine(app.path().app_data_dir()?)?);
             let first = std::env::args().skip(1).filter(|a| a.to_ascii_lowercase().starts_with("mailto:")).collect();
@@ -220,8 +254,10 @@ pub fn run() {
                 let (d, key) = (objc2_foundation::NSUserDefaults::standardUserDefaults(), objc2_foundation::NSString::from_str("WebContinuousSpellCheckingEnabled"));
                 if d.objectForKey(&key).is_none() { d.setBool_forKey(true, &key); }
             }
-            app.manage(Core { engine, watchers: Default::default(), mailto: Mutex::new(Some(first)) });
-            let config = app.config().app.windows[0].clone();
+            app.manage(Core { engine, watchers: Default::default(), mailto: Mutex::new(Some(first)), background: AtomicBool::new(true) });
+            let mut config = app.config().app.windows[0].clone();
+            // Po startu počítače se okno neukazuje, jen se hlídá pošta.
+            if std::env::args().any(|a| a == "--hidden") { config.visible = false; }
             let window = WebviewWindowBuilder::from_config(app.handle(), &config)?
                 .on_new_window(outside(app.handle()))
                 .build()?;
@@ -231,12 +267,11 @@ pub fn run() {
             // Jinde aplikace skončí, ale až se uloží rozepsané zprávy a odejde pošta čekající na odeslání.
             #[cfg(not(target_os = "macos"))]
             window.on_window_event({ let (w, app) = (window.clone(), app.handle().clone()); move |e| if let WindowEvent::CloseRequested { api, .. } = e {
-                api.prevent_close(); w.hide().ok();
-                for d in drafts(&app) { d.close().ok(); }
-                app.emit("closing", "").ok();
-                let app = app.clone();
-                std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(90)); quit_hidden(app) });
+                api.prevent_close();
+                if app.state::<Core>().background.load(Ordering::Relaxed) { w.hide().ok(); app.emit("hidden", "").ok(); } else { finish(&app) }
             } });
+            #[cfg(not(target_os = "macos"))]
+            tray(app.handle())?;
             watch_accounts(app.handle());
             #[cfg(debug_assertions)]
             test_script(&app.get_webview_window("main").unwrap());

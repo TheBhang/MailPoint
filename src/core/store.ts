@@ -1,13 +1,13 @@
 import { arrival, makeSample, ME } from './sample'
 import { SignedOut, type Backend, type Fresh } from './backend'
 import { merge, type Doc } from './merge'
-import { occurrences, parseIcs, parseInvite, replyIcs, restart, type Answer, type Invite } from './calendar'
+import { occurrences, parseIcs, inviteIcs, parseInvite, replyIcs, restart, type Answer, type Invite } from './calendar'
 import { bare, mergePeople } from './contacts'
 import { syncRemote, type Host as DavHost } from './dav'
 import { fillTemplate, TEMPLATES } from './assistant'
 import { htmlToText, signatureHtml, textToHtml } from './html'
 import { FONTS, OPTIONS, type Options } from './options'
-import type { Account, CalendarEvent, Contact, Filter, Folder, FolderInfo, MailData, Message, OutFile, Person, Remote, Role, Rule, RuleField, Signature, Template, View, Watch } from './types'
+import type { Account, CalendarEvent, Contact, Filter, Guest, Folder, FolderInfo, MailData, Message, OutFile, Person, Remote, Role, Rule, RuleField, Signature, Template, View, Watch } from './types'
 import { FOLDERS, uid } from './types'
 
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -29,6 +29,8 @@ export function findDate(s: string, now = new Date()): number | undefined {
   if (cz && !cz[3] && t > now) t.setFullYear(y - 1)
   return t.getMonth() === m - 1 && t.getDate() === d ? t.getTime() : undefined
 }
+/** Co hosty zajímá; barva nebo upozornění nejsou důvod psát jim znovu. */
+const facts = (x?: CalendarEvent) => x && JSON.stringify([x.title, x.start, x.end, x.place, x.notes, x.allDay, x.repeat, x.every, x.days, x.nth, x.count, x.until, x.skip])
 export const validRecipients = (s: string) => {
   const list = splitList(s)
   return list.length > 0 && list.every(a => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(a.match(/^[^<>]*<([^<>]+)>$/)?.[1] ?? a))
@@ -396,6 +398,7 @@ export class Store {
         this.change({ messages: this.data.messages.map(m => fresh.has(m.id) ? this.applyRules(m) : m) })
         const inbox = this.data.messages.filter(m => fresh.has(m.id) && m.folder === 'inbox' && m.unread)
         if (inbox.length) this.announce?.(inbox)
+        if (this.data.events.some(e => e.guests)) for (const m of inbox) void this.inviteText(m).then(t => { const i = t && parseInvite(t); if (i) this.guestAnswered(m, i) }, () => {})
       }
       this.set({ problems: r.errors.map(e => `${e.account}: ${e.error}`) })
     } catch (e) { this.problem(e) } finally {
@@ -1053,13 +1056,21 @@ export class Store {
   }
   /** Pozvánka z emailu. Zrušenou schůzku z kalendáře odebere. */
   importInvite(text: string): string {
-    const { events, skipped } = parseIcs(text), ids = new Set(events.map(e => e.id)), had = this.data.events.filter(e => ids.has(e.id))
-    if (parseInvite(text)?.method === 'CANCEL') {
-      had.forEach(e => this.removeEvent(e))
-      return had.length ? 'Schůzka je zrušená, z kalendáře zmizela.' : 'Schůzka je zrušená, v kalendáři nebyla.'
+    const { events, skipped } = parseIcs(text), ids = new Set(events.map(e => e.id)), had = this.data.events.filter(e => ids.has(e.id)), cancel = parseInvite(text)?.method === 'CANCEL'
+    // Změna nebo zrušení jednoho termínu ho musí vyřadit z řady, jinak by v kalendáři zůstal i ten původní.
+    let one = false
+    const holes = () => this.change({ events: this.data.events.map(b => {
+      const skip = b.repeat && b.uid ? events.filter(e => e.uid === b.uid && e.at !== undefined && !b.skip?.includes(e.at)).map(e => e.at!) : []
+      if (skip.length) one = true
+      return skip.length ? { ...b, skip: [...b.skip ?? [], ...skip] } : b
+    }) })
+    if (cancel) {
+      had.forEach(e => this.removeEvent(e)); holes()
+      if (one) this.soonDav()
+      return had.length || one ? events[0]?.at !== undefined ? 'Termín je zrušený, z kalendáře zmizel.' : 'Schůzka je zrušená, z kalendáře zmizela.' : 'Schůzka je zrušená, v kalendáři nebyla.'
     }
     if (!events.length) return skipped ? 'Událost se složitým opakováním zatím neumím přidat.' : 'V pozvánce není žádná událost.'
-    this.importEvents(events.map(e => ({ ...e, color: this.opt('eventColor'), ...(this.opt('eventRemind') >= 0 && { remind: this.opt('eventRemind') }) })))
+    this.importEvents(events.map(e => ({ ...e, color: this.opt('eventColor'), ...(this.opt('eventRemind') >= 0 && { remind: this.opt('eventRemind') }) }))); holes()
     return `Přidáno do kalendáře: ${events[0].title}, ${events[0].allDay ? new Date(events[0].start).toLocaleDateString('cs-CZ') : fmtDateTime(events[0].start)}`
   }
   answerOf(id: string) { return this.data.options?.find(o => o.id === `inv:${id}`)?.value as Answer | undefined }
@@ -1090,6 +1101,62 @@ export class Store {
   removeEvent(e: CalendarEvent) {
     this.change({ events: this.data.events.filter(x => x.id !== e.id && !(e.uid && e.at === undefined && x.uid === e.uid && x.cal === e.cal)) })
     this.set({ event: undefined }); this.soonDav()
+  }
+  /** Účet, ze kterého se píše, když není zvolený jiný. */
+  sender() { return (this.account(this.opt('defaultAccount')) ?? this.data.accounts[0]).id }
+  /** Uloží jeden výskyt zvlášť; zbytek řady zůstane, jak je. */
+  saveOne(id: string, at: number, p: Partial<CalendarEvent>) {
+    const base = this.data.events.find(e => e.id === id)
+    if (!base) return
+    const own = base.uid ?? base.id.replace(/^ics:/, ''), { repeat: _r, until: _u, every: _e, days: _d, nth: _n, count: _c, skip: _s, ...plain } = { ...base, ...p }
+    this.change({ events: [...this.data.events.map(e => e.id === id ? { ...e, uid: own, skip: [...e.skip ?? [], at] } : e), { ...plain, id: uid(), uid: own, at, cal: base.cal }] })
+    this.set({ event: undefined, occurrence: undefined }); this.soonDav()
+  }
+  /** Jeden termín schůzky s hosty: nejdřív jim odejde zpráva, pak se uloží. */
+  async saveOneWithGuests(base: CalendarEvent, at: number, p: CalendarEvent) {
+    const same = facts({ ...p, repeat: undefined }) === facts({ ...base, start: at, end: at + base.end - base.start, repeat: undefined })
+    if (!base.guests?.length || same) return this.saveOne(base.id, at, p)
+    const next = { ...p, sent: (base.sent ?? 0) + 1, guests: base.guests.map(g => ({ ...g, status: undefined })) }
+    await this.mailInvite({ ...next, uid: base.uid ?? base.id.replace(/^ics:/, ''), at, repeat: undefined, skip: undefined }, next.guests, 'REQUEST', true)
+    this.saveOne(base.id, at, next); this.toast('Uloženo, hosté dostali změnu termínu.')
+  }
+  async skipOneWithGuests(base: CalendarEvent, at: number) {
+    if (base.guests?.length) await this.mailInvite({ ...base, uid: base.uid ?? base.id.replace(/^ics:/, ''), sent: (base.sent ?? 0) + 1, at, start: at, end: at + base.end - base.start, repeat: undefined, skip: undefined }, base.guests, 'CANCEL')
+    this.skipOne(base.id, at)
+    if (base.guests?.length) this.toast('Termín je zrušený, hosté dostali zprávu.')
+  }
+  /** Uloží událost a hostům pošle pozvánku, změnu nebo zrušení. */
+  async saveWithGuests(e: CalendarEvent) {
+    const old = this.data.events.find(x => x.id === e.id), guests = e.guests ?? [], gone = (old?.guests ?? []).filter(g => !guests.some(x => x.address === g.address))
+    const changed = facts(old) !== facts(e)
+    // Beze změny dostanou pozvánku jen noví lidé.
+    const to = changed ? guests : guests.filter(g => !old?.guests?.some(x => x.address === g.address)), next = { ...e, uid: e.uid ?? e.id.replace(/^ics:/, ''), sent: old?.guests ? (old.sent ?? 0) + (changed || gone.length ? 1 : 0) : 0, guests: guests.length ? guests.map(g => changed && old ? { ...g, status: undefined } : g) : undefined }
+    if (to.length) await this.mailInvite(next, to, 'REQUEST', !!old?.guests && changed)
+    if (gone.length) await this.mailInvite(next, gone, 'CANCEL')
+    this.saveEvent(next)
+    this.toast(to.length ? `Uloženo, pozvánka odešla: ${to.map(g => g.name || g.address).join(', ')}` : 'Uloženo')
+  }
+  async cancelWithGuests(e: CalendarEvent) {
+    if (e.guests?.length) await this.mailInvite({ ...e, sent: (e.sent ?? 0) + 1 }, e.guests, 'CANCEL')
+    this.removeEvent(e); this.toast('Schůzka je zrušená, hosté dostali zprávu.')
+  }
+  private async mailInvite(e: CalendarEvent, to: Guest[], method: 'REQUEST' | 'CANCEL', update = false) {
+    const a = this.account(e.host ?? '') ?? this.data.accounts[0], when = e.allDay ? new Date(e.start).toLocaleDateString('cs-CZ') : `${fmtDateTime(e.start)} – ${fmtDateTime(e.end)}`
+    const head = method === 'CANCEL' ? 'Zrušeno' : update ? 'Změna' : 'Pozvánka'
+    await this.backend!.call('mail.send', { accountId: a.id, to: to.map(g => g.address).join(', '), cc: '', bcc: '', subject: `${head}: ${e.title}`, files: [],
+      body: [`${head}: ${e.title}`, `Kdy: ${when}`, e.place && `Kde: ${e.place}`, e.notes && `\n${e.notes}`].filter(Boolean).join('\n'), calendar: inviteIcs(e, { address: a.address, name: a.fullName || a.address }, method === 'CANCEL' ? to : e.guests ?? to, method, this.data.events) })
+  }
+  /** Zapíše odpověď hosta. Odpovídat může jen ten, komu pozvánka přišla. */
+  guestAnswered(m: Message, i: Invite) {
+    const p = i.people[0], e = this.data.events.find(e => e.uid === i.uid && e.at === i.event?.at && e.guests?.some(g => g.address === p?.address))
+    if (i.method !== 'REPLY' || !e || p.address !== m.fromAddress.toLowerCase() || e.guests!.find(g => g.address === p.address)!.status === p.status) return
+    this.change({ events: this.data.events.map(x => x.id === e.id ? { ...x, guests: x.guests!.map(g => g.address === p.address ? { ...g, status: p.status } : g) } : x) })
+  }
+  async inviteText(m: Message): Promise<string | undefined> {
+    const at = m.attachments.findIndex(a => /\.ics$/i.test(a.name))
+    if (at < 0) return
+    const f = await this.backend!.call<{ data: string }>('mail.attachment', { id: m.id, index: m.attachments[at].index ?? at })
+    return new TextDecoder().decode(Uint8Array.from(atob(f.data), c => c.charCodeAt(0)))
   }
   /** Vynechá jeden výskyt opakované události. */
   skipOne(id: string, start: number) {

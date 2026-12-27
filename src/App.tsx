@@ -19,6 +19,8 @@ export function App() {
   const search = useRef<HTMLInputElement>(null), minutes = s.opt('syncMinutes'), zoom = s.opt('zoom')
   useSize()
   useEffect(() => { s.backend?.zoom?.(zoom) }, [zoom, s.backend])
+  const background = s.opt('background'), live = s.live
+  useEffect(() => { if (live) s.backend?.background?.(background) }, [background, live])
   useEffect(() => { localStorage.setItem('mailpoint.list', String(width)); localStorage.setItem('mailpoint.listHeight', String(height)) }, [width, height])
   useEffect(() => { const tick = () => { store.wake(); store.checkReminders(); store.checkWatches(); store.outbox() }; tick(); const t = setInterval(tick, 15_000); return () => clearInterval(t) }, [])
   useEffect(() => {

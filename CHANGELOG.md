@@ -1,5 +1,13 @@
 # Co je nového
 
+## 1.1.0
+
+- Náhled PDF, obrázků a textových příloh přímo v aplikaci.
+- Na schůzku jde pozvat lidi. Dostanou pozvánku, změnu i zrušení a u události vidíš, kdo přijde.
+- U opakované události jde upravit nebo přesunout jen jeden termín.
+- MailPoint se umí spustit po přihlášení k počítači. Ve Windows po zavření okna běží dál u hodin a hlídá poštu, v nastavení to jde vypnout.
+- Větší a čitelnější ikona ve Windows.
+
 ## 1.0.0
 
 - Synchronizace kalendáře a kontaktů se Seznamem, iCloudem a dalšími servery s CalDAV a CardDAV.

@@ -28,7 +28,13 @@
     await invoke('open_draft', { id: 'zkouska' })
     let text; for (let i = 0; i < 170 && text !== 'upraveno'; i++) { await wait(150); text = (await invoke('call', { method: 'state.get', params: {} })).state.drafts[0].body.trim() }
     say('koncept po zavreni', text); if (text !== 'upraveno') throw Error('okno psaní neuložilo text')
+    const win = navigator.userAgent.includes('Windows')
+    if (win) {
+      const run = [await invoke('autostart', { on: true }), await invoke('autostart', { on: false })]; say('po startu', run); if (String(run) !== 'true,false') throw Error('spouštění po startu nejde přepnout')
+      await invoke('test_report', { name: 'schovat okno', value: null, hide: true }); await wait(1500); say('bezi na pozadi', (await invoke('call', { method: 'accounts.list', params: {} })).length)
+      await invoke('show_main'); await invoke('set_background', { on: false })
+    }
     say('HOTOVO')
-    if (navigator.userAgent.includes('Windows')) { await wait(500); invoke('test_report', { name: 'zavrit aplikaci', value: null, hide: true }) }
+    if (win) { await wait(500); invoke('test_report', { name: 'zavrit aplikaci', value: null, hide: true }) }
   } catch (e) { say('CHYBA', e.message) }
 })()

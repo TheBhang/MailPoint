@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Settings as Gear, SpellCheck, Signature as Sign, Tag, Trash2, Upload, X, RefreshCw } from 'lucide-react'
 import { Accounts } from './Accounts'
@@ -28,11 +28,19 @@ function Choice<K extends Keys<string | number>>({ k, name, note, list }: { k: K
   return <Row name={name} note={note}><select value={String(store.opt(k))} onChange={e => store.setOpt(k, (typeof OPTIONS[k] === 'number' ? +e.target.value : e.target.value) as Options[K])}>{list.map(([v, t]) => <option key={String(v)} value={String(v)}>{t}</option>)}</select></Row>
 }
 
+/** Stav drží systém, ne nastavení aplikace. */
+function Autostart() {
+  const s = useStore(), [on, setOn] = useState<boolean>()
+  useEffect(() => { s.backend?.autostart?.().then(setOn, () => {}) }, [])
+  return on === undefined ? null : <Row name="Spustit po přihlášení k počítači" note="Okno se neotevře, MailPoint jen hlídá poštu."><input type="checkbox" role="switch" className="switch" checked={on} onChange={e => s.backend!.autostart!(e.target.checked).then(setOn, x => s.toast(String(x.message ?? x)))} /></Row>
+}
 function General() {
   const s = useStore()
   return <>
     <Choice k="start" name="Po spuštění otevřít" list={[['all', 'Vše doručené'], ['unread', 'Nepřečtené'], ['calendar', 'Kalendář'], ['tasks', 'Úkoly']]} />
     <Choice k="syncMinutes" name="Kontrolovat poštu" note="Doručená pošta obvykle dorazí hned i mezi kontrolami." list={[[1, 'Každou minutu'], [2, 'Každé 2 minuty'], [5, 'Každých 5 minut'], [15, 'Každých 15 minut'], [30, 'Každých 30 minut']]} />
+    <Autostart />
+    {s.backend?.kind === 'app' && !navigator.userAgent.includes('Mac') && <Toggle k="background" name="Po zavření okna běžet dál" note="Pošta dál chodí. MailPoint najdeš u hodin, tam jde i ukončit." />}
     <Toggle k="askTrash" name="Ptát se před přesunem do koše" note="Trvalé smazání se potvrzuje vždy." />
     <Choice k="controls" name="Velikost tlačítek" list={[['normal', 'Běžná'], ['large', 'Velká']]} />
     <Choice k="zoom" name="Velikost celé aplikace" note="Také ⌘/Ctrl a plus, minus nebo nula." list={[[80, '80 %'], [90, '90 %'], [100, '100 %'], [110, '110 %'], [120, '120 %'], [130, '130 %'], [140, '140 %'], [150, '150 %']]} />

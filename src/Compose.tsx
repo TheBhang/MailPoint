@@ -11,7 +11,7 @@ import { cleanHtml, laterTimes, Menu, Modal, toInput, useStore, WAIT } from './u
 const LIMIT = 20 * 1048576
 const read = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(f) })
 
-function AddressInput({ label, value, put, invalid, focus }: { label: string; value: string; put: (v: string) => void; invalid: boolean; focus?: boolean }) {
+export function AddressInput({ label, value, put, invalid, focus }: { label: string; value: string; put: (v: string) => void; invalid: boolean; focus?: boolean }) {
   const s = useStore(), [open, setOpen] = useState(false), [at, setAt] = useState(0)
   const parts = value.split(/[,;]/), q = fold(parts[parts.length - 1].trim()), used = splitList(value).slice(0, -1).map(x => x.toLowerCase())
   const list = open && q.length > 0 ? s.book.filter(c => !used.includes(c.address) && fold(`${c.name} ${c.address}`).split(/[\s@.]+/).concat(c.address).some(w => w.startsWith(q)) && c.address !== q).slice(0, 6) : []

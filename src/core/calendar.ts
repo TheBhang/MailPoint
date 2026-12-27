@@ -1,4 +1,4 @@
-import type { CalendarEvent } from './types'
+import type { CalendarEvent, Guest } from './types'
 import { uid } from './types'
 
 const DAY = 86_400_000
@@ -213,12 +213,14 @@ export function patchIcs(raw: string, events: CalendarEvent[]): string {
     if (!old) { if (e) done.add(e); out.push(...block); continue }
     if (!e) continue
     done.add(e)
-    if (eventKey(e) === eventKey(old)) { out.push(...block); continue }
+    // Smazaný upravený výskyt musí na serveru dostat výjimku, jinak by se vrátil původní.
+    const before = gaps(old, read.filter(x => x.at !== undefined && x.uid === old.uid).map(x => x.at!)), after = gaps(e, overrides), holes = e.at === undefined && before.join() !== after.join()
+    if (eventKey(e) === eventKey(old) && !holes) { out.push(...block); continue }
     const drop = new Set(['DTSTAMP', 'LAST-MODIFIED', 'SEQUENCE']), add = [`DTSTAMP:${utc(Date.now())}`, `LAST-MODIFIED:${utc(Date.now())}`, `SEQUENCE:${Number(get(b, 'SEQUENCE')?.value ?? 0) + 1}`]
     for (const [name, f] of Object.entries(parts)) if (f(e).join() !== f(old).join()) { drop.add(name); add.push(...f(e)) }
     const moved = e.start !== old.start || e.end !== old.end || !!e.allDay !== !!old.allDay || !!e.repeat !== !!old.repeat
     if (moved) { for (const n of ['DTSTART', 'DTEND', 'DURATION']) drop.add(n); add.push(...times(e)) }
-    if (moved || JSON.stringify(e.skip) !== JSON.stringify(old.skip)) { drop.add('EXDATE'); add.push(...gaps(e, overrides)) }
+    if (moved || holes) { drop.add('EXDATE'); add.push(...after) }
     const bell = e.remind !== old.remind
     let depth = 0, kind = ''
     for (const line of block.slice(1, -1)) {
@@ -252,4 +254,11 @@ export function replyIcs(text: string, me: { address: string; name: string }, an
   for (let i = 0, on = false; i < lines.length; i++) { if (/^BEGIN:VTIMEZONE/i.test(lines[i])) on = true; if (on) zones.push(lines[i]); if (/^END:VTIMEZONE/i.test(lines[i])) on = false }
   const keep = b.props.filter(p => ['UID', 'SEQUENCE', 'RECURRENCE-ID', 'DTSTART', 'DTEND', 'DURATION', 'SUMMARY', 'ORGANIZER'].includes(p.name)).map(p => p.line)
   return fold(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MailPoint//CS', 'METHOD:REPLY', ...zones, 'BEGIN:VEVENT', ...keep, `DTSTAMP:${utc(Date.now())}`, `ATTENDEE;PARTSTAT=${answer};CN="${me.name.replace(/["\r\n]/g, '')}":mailto:${me.address}`, 'END:VEVENT', 'END:VCALENDAR'])
+}
+/** Pozvánka, její změna nebo zrušení pro hosty. */
+export function inviteIcs(e: CalendarEvent, me: { address: string; name: string }, guests: Guest[], method: 'REQUEST' | 'CANCEL', others: CalendarEvent[] = []): string {
+  const name = (n: string) => `CN="${n.replace(/["\r\n]/g, '')}"`, z = (e.repeat || e.at !== undefined) && !e.allDay ? zone() : undefined
+  const body = full({ ...e, remind: undefined }, e.at === undefined ? others : []).slice(1, -1)
+  return fold(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MailPoint//CS', `METHOD:${method}`, ...z?.lines ?? [], 'BEGIN:VEVENT', ...body, `SEQUENCE:${e.sent ?? 0}`, `STATUS:${method === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED'}`, `ORGANIZER;${name(me.name)}:mailto:${me.address}`,
+    ...guests.map(g => `ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=TRUE;PARTSTAT=${g.status ?? 'NEEDS-ACTION'};${name(g.name || g.address)}:mailto:${g.address}`), 'END:VEVENT', 'END:VCALENDAR'])
 }
