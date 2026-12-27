@@ -46,16 +46,22 @@ jobs:
           $img.Save("$PWD/snimek.png")
           Stop-Process $p; Start-Sleep 2
           # Po startu počítače se okno neukáže, druhé spuštění ho otevře.
+          # MainWindowHandle nestačí: knihovna oken má vlastní pomocné okno, které systém hlásí jako viditelné.
+          Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);'
+          function Shown { $h = [W.U]::FindWindow([NullString]::Value, 'MailPoint'); Write-Host "okno $h"; $h -ne [IntPtr]::Zero -and [W.U]::IsWindowVisible($h) }
           $p = Start-Process $exe.FullName -ArgumentList '--hidden' -PassThru
-          Start-Sleep 10; $p.Refresh()
-          if ($p.HasExited -or $p.MainWindowHandle -ne 0) { throw 'Skryté spuštění nefunguje' }
-          Start-Process $exe.FullName; Start-Sleep 4; $p.Refresh()
-          if ($p.HasExited -or $p.MainWindowHandle -eq 0) { throw 'Okno se ze skrytého běhu neotevřelo' }
+          Start-Sleep 10
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $b.Size); $img.Save("$PWD/snimek-skryte.png")
+          if ($p.HasExited) { throw "Skryté spuštění skončilo s kódem $($p.ExitCode)" }
+          if (Shown) { throw 'Okno se při skrytém spuštění ukázalo' }
+          Start-Process $exe.FullName; Start-Sleep 5
+          if ($p.HasExited -or -not (Shown)) { throw 'Okno se ze skrytého běhu neotevřelo' }
           Stop-Process $p
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: MailPoint-Windows
           path: |
             target/release/bundle/nsis/*.exe
-            snimek.png
+            snimek*.png
           if-no-files-found: error
