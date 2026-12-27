@@ -45,6 +45,29 @@ jobs:
           [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $b.Size)
           $img.Save("$PWD/snimek.png")
           Stop-Process $p; Start-Sleep 2
+          # Obrys je na světlé liště černý a na tmavé bílý, u okna i u připnutého zástupce. Cizího zástupce se nedotkne.
+          Add-Type -Namespace W -Name M -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);'
+          $theme = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize'
+          function Theme($light) {
+            if (-not (Test-Path $theme)) { New-Item $theme -Force | Out-Null }
+            foreach ($n in 'SystemUsesLightTheme', 'AppsUseLightTheme') { Set-ItemProperty $theme $n $light -Type DWord }
+            $r = [IntPtr]::Zero; [W.M]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 3000, [ref]$r) | Out-Null
+          }
+          function Shot($name) { [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $b.Size); $img.Save("$PWD/$name.png") }
+          $pins = "$env:APPDATA/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar"
+          New-Item $pins -ItemType Directory -Force | Out-Null
+          $sh = New-Object -ComObject WScript.Shell
+          foreach ($x in @(@('MailPoint', $exe.FullName), @('Cizi', "$env:WINDIR\notepad.exe"))) { $l = $sh.CreateShortcut("$pins/$($x[0]).lnk"); $l.TargetPath = $x[1]; $l.Save() }
+          function Pin($name) { $sh.CreateShortcut("$pins/$name.lnk").IconLocation }
+          Theme 1
+          $p = Start-Process $exe.FullName -PassThru; Start-Sleep 12
+          Shot 'snimek-svetla'; Write-Host "světlá: $(Pin 'MailPoint')"
+          if ((Pin 'MailPoint') -notmatch 'obrys-cerny') { throw 'Na světlé liště není zástupce černý' }
+          Theme 0; Start-Sleep 6
+          Shot 'snimek-tmava'; Write-Host "tmavá: $(Pin 'MailPoint')"
+          if ((Pin 'MailPoint') -notmatch 'obrys-bily') { throw 'Na tmavé liště není zástupce bílý' }
+          if ((Pin 'Cizi') -match 'obrys') { throw 'Změnil se cizí zástupce' }
+          Stop-Process $p; Start-Sleep 2
           # Po startu počítače se okno neukáže, druhé spuštění ho otevře.
           # MainWindowHandle nestačí: knihovna oken má vlastní pomocné okno, které systém hlásí jako viditelné.
           Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);'

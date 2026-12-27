@@ -1,4 +1,7 @@
 //! Obal aplikace: okno, upozornění, soubory a odkazy. Poštu obsluhuje motor přímo v zařízení.
+#[cfg(windows)]
+mod taskbar;
+
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use mailpoint_engine::Engine;
 use serde_json::{json, Value};
@@ -113,12 +116,45 @@ fn autostart(app: AppHandle, on: Option<bool>) -> Res<bool> {
     match on { Some(true) => a.enable().map_err(err)?, Some(false) if a.is_enabled().unwrap_or(false) => a.disable().map_err(err)?, _ => {} }
     a.is_enabled().map_err(err)
 }
+/// Barva ikon podle lišty: hned po startu a pak při každé změně nastavení Windows.
+#[cfg(windows)]
+struct Bar { files: (PathBuf, PathBuf), theme: Mutex<Option<taskbar::Theme>> }
+#[cfg(windows)]
+fn paint(window: &tauri::Window) {
+    let Some(bar) = window.try_state::<Bar>() else { return };
+    let theme = *bar.theme.lock().unwrap();
+    if let (Some(t), Ok(h)) = (theme, window.hwnd()) { taskbar::window(h.0 as _, &bar.files, t) }
+}
+/// Připnout si aplikaci jde i za běhu, proto se zástupci srovnají i při zavření.
+#[cfg(windows)]
+fn repin(app: &AppHandle) {
+    if let Some(bar) = app.try_state::<Bar>() { taskbar::shortcuts(&bar.files, taskbar::theme().bar_light); }
+}
+#[cfg(windows)]
+fn follow_taskbar(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    app.manage(Bar { files: taskbar::files(&app.path().app_local_data_dir()?.join("ikony"))?, theme: Mutex::new(None) });
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        let (bar, t) = (app.state::<Bar>(), taskbar::theme());
+        let old = bar.theme.lock().unwrap().replace(t);
+        if old != Some(t) {
+            for w in app.webview_windows().values() { paint(&w.as_ref().window()) }
+            let png: &[u8] = if t.bar_light { include_bytes!("../icons/tray-cerna.png") } else { include_bytes!("../icons/tray-bila.png") };
+            if let (Some(tray), Ok(i)) = (app.tray_by_id("main"), tauri::image::Image::from_bytes(png)) { tray.set_icon(Some(i)).ok(); }
+            taskbar::shortcuts(&bar.files, t.bar_light);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    });
+    Ok(())
+}
 /// Ukončení, které počká na rozepsané zprávy a odcházející poštu.
 #[cfg(not(target_os = "macos"))]
 fn finish(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") { w.hide().ok(); }
     for d in drafts(app) { d.close().ok(); }
     app.emit("closing", "").ok();
+    #[cfg(windows)]
+    repin(app);
     let app = app.clone();
     std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(90)); quit_hidden(app) });
 }
@@ -244,6 +280,10 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .on_window_event(|_window, _event| {
+            #[cfg(windows)]
+            if matches!(_event, WindowEvent::Focused(true) | WindowEvent::ScaleFactorChanged { .. }) { paint(_window) }
+        })
         .invoke_handler(tauri::generate_handler![call, save_attachment, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, open_draft, close_draft, set_title, show_main, quit_hidden, update_check, update_install, set_background, autostart, #[cfg(debug_assertions)] test_report])
         .setup(|app| {
             let engine = Arc::new(open_engine(app.path().app_data_dir()?)?);
@@ -268,10 +308,18 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             window.on_window_event({ let (w, app) = (window.clone(), app.handle().clone()); move |e| if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
-                if app.state::<Core>().background.load(Ordering::Relaxed) { w.hide().ok(); app.emit("hidden", "").ok(); } else { finish(&app) }
+                if app.state::<Core>().background.load(Ordering::Relaxed) {
+                    w.hide().ok();
+                    app.emit("hidden", "").ok();
+                    #[cfg(windows)]
+                    repin(&app);
+                } else { finish(&app) }
             } });
             #[cfg(not(target_os = "macos"))]
             tray(app.handle())?;
+            // Kvůli barvě ikony se start nezastaví.
+            #[cfg(windows)]
+            if let Err(e) = follow_taskbar(app.handle()) { eprintln!("ikona: {e}") }
             watch_accounts(app.handle());
             #[cfg(debug_assertions)]
             test_script(&app.get_webview_window("main").unwrap());

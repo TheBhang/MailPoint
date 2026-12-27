@@ -1,5 +1,9 @@
 # Co je nového
 
+## 1.2.1
+
+- Ikona ve Windows je velký obrys bez pozadí, na tmavé liště bílý a na světlé černý. Platí to i pro ikonu připnutou na liště.
+
 ## 1.2.0
 
 - Synchronizace mezi počítači: štítky, pravidla, podpisy, šablony, úkoly, volby, připnuté a odložené zprávy jsou všude stejné. Zapíná se v Nastavení → Synchronizace, ukládá se zašifrovaně do vlastní schránky a nepotřebuje účet ani server.
