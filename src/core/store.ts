@@ -1,6 +1,7 @@
 import { arrival, makeSample, ME } from './sample'
 import { SignedOut, type Backend, type Fresh } from './backend'
 import { merge, type Doc } from './merge'
+import { apply, collect, emptyShare, first, join, prune, type Cloud, type Share } from './share'
 import { occurrences, parseIcs, inviteIcs, parseInvite, replyIcs, restart, type Answer, type Invite } from './calendar'
 import { bare, mergePeople } from './contacts'
 import { syncRemote, type Host as DavHost } from './dav'
@@ -48,6 +49,8 @@ export interface UI {
   toast?: string; undo?: Message[]; action?: { label: string; run: () => void }
   /** Potvrzení před krokem, který nejde vrátit. */
   ask?: { title: string; text: string; label: string; run: () => void; cancel?: () => void; calm?: boolean }
+  /** Synchronizace nastavení mezi počítači. */
+  share?: { account: string; busy?: boolean; at?: number; error?: string }
   davSyncing?: boolean; davProblems?: string[]; fresh?: Fresh; updating?: boolean; davAt?: number; occurrence?: number
   /** Zprávy čekající na výběr cílové složky. */
   moving?: string[]
@@ -157,7 +160,7 @@ export class Store {
     this.data = { ...this.data, ...p }
     if (this.live) {
       if (p.messages) this.push(before, p.messages)
-      this.scheduleState()
+      this.scheduleState(); this.soonShare()
       return this.emit()
     }
     try { this.storage?.setItem(KEY, JSON.stringify(this.data)) }
@@ -199,6 +202,7 @@ export class Store {
     const start = this.opt('start')
     if (start === 'unread') this.set({ view: 'unread' }); else if (start !== 'all') this.set({ section: start })
     await this.reload()
+    await this.loadShare()
     this.set({ locked: await this.backend!.call<string[]>('accounts.locked').catch(() => []) ?? [] })
     this.outbox()
     void this.sync()
@@ -281,7 +285,7 @@ export class Store {
   }
   disconnect(login = false) {
     if (this.live) this.goDemo()
-    this.backend = undefined
+    this.backend = undefined; this.share = undefined
     this.set({ login })
   }
   private problem(e: unknown) {
@@ -392,10 +396,12 @@ export class Store {
       if (full) this.lastFull = Date.now()
       await this.syncState()
       if (full) void this.syncDav()
+      if (!r.newIds.length) void this.syncShare()
       if (r.changed !== false || r.newIds.length || first) await this.reload()
       if (r.newIds.length && this.live) {
         const fresh = new Set(r.newIds)
         this.change({ messages: this.data.messages.map(m => fresh.has(m.id) ? this.applyRules(m) : m) })
+        void this.syncShare()
         const inbox = this.data.messages.filter(m => fresh.has(m.id) && m.folder === 'inbox' && m.unread)
         if (inbox.length) this.announce?.(inbox)
         if (this.data.events.some(e => e.guests)) for (const m of inbox) void this.inviteText(m).then(t => { const i = t && parseInvite(t); if (i) this.guestAnswered(m, i) }, () => {})
@@ -730,6 +736,72 @@ export class Store {
   private davBusy = false
   private davAgain = false
   /** Po místní změně chvíli počká, aby se odeslala najednou. */
+  // Synchronizace nastavení mezi počítači přes schránku
+
+  private share?: Share
+  private shareBusy?: Promise<void>
+  private shareAgain = false
+  private shareTimer?: ReturnType<typeof setTimeout>
+  private async loadShare() {
+    const r = await this.backend!.call<{ account: string; data: Share | null } | null>('share.load').catch(() => null)
+    this.share = r ? { ...emptyShare(), ...r.data } : undefined
+    this.set({ share: r ? { account: r.account } : undefined })
+  }
+  private soonShare() { if (!this.share || this.solo) return; clearTimeout(this.shareTimer); this.shareTimer = setTimeout(() => void this.syncShare(), 5000) }
+  /** Převezme změny z ostatních počítačů a pošle zdejší. */
+  syncShare(): Promise<void> {
+    if (!this.live || !this.share || this.solo) return Promise.resolve()
+    if (this.shareBusy) { this.shareAgain = true; return this.shareBusy }
+    return this.shareBusy = this.shareRound().finally(() => { this.shareBusy = undefined; if (this.shareAgain) { this.shareAgain = false; this.soonShare() } })
+  }
+  private async shareRound() {
+    const own = (p: Partial<NonNullable<UI['share']>>) => this.ui.share && this.set({ share: { ...this.ui.share, ...p } })
+    own({ busy: true })
+    try {
+      const known = this.share!.heads, r = await this.backend!.call<{ heads: string[]; docs: Cloud[] }>('share.pull', { known })
+      if (!this.live || !this.share) return
+      // Od čtení místních dat po jejich zápis se nečeká, takže se mezitím nic nezmění.
+      const next = collect(this.data, this.share), docs = r.docs.reduce(join, {} as Cloud)
+      next.doc = join(next.doc, docs)
+      // Víc snímků nebo žádný znamená souběh či smazanou složku; uloží se jeden nový.
+      if (r.heads.length !== 1 || r.docs.length && JSON.stringify(join(docs, next.doc)) !== JSON.stringify(docs)) next.dirty = true
+      await this.shareApply(next, r.heads)
+      own({ at: Date.now(), error: undefined })
+    } catch (e) { if (e instanceof SignedOut) return this.problem(e); own({ error: say(e) }) } finally { own({ busy: false }) }
+  }
+  private async shareApply(next: Share, heads: string[]) {
+    const { change, share } = apply(this.data, next)
+    this.share = { ...share, heads }
+    if (Object.keys(change).length) { this.change(change); clearTimeout(this.shareTimer) }
+    // Data musí být uložená dřív než záznam o nich, jinak by se po pádu vrátily staré hodnoty jako nová změna.
+    await this.syncState(true)
+    await this.backend!.call('share.save', { data: this.share })
+    if (!share.dirty || !this.share) return
+    const doc = prune(share.doc), { head } = await this.backend!.call<{ head: string }>('share.push', { doc, old: heads })
+    if (!this.share) return
+    this.share = { ...this.share, doc, heads: [head], dirty: false }
+    await this.backend!.call('share.save', { data: this.share })
+  }
+  /** Je v téhle schránce synchronizace z jiného počítače? */
+  async lookShare(accountId: string) { return (await this.backend!.call<{ found: boolean }>('share.look', { accountId })).found }
+  async startShare(accountId: string, password: string, fresh = false) {
+    await this.shareBusy
+    await this.backend!.call('share.join', { accountId, password, fresh })
+    try {
+      const r = await this.backend!.call<{ heads: string[]; docs: Cloud[] }>('share.pull', { known: [] }), { change, share } = first(this.data, r.docs.reduce(join, {} as Cloud))
+      this.share = share; this.set({ share: { account: accountId, busy: true } })
+      if (Object.keys(change).length) this.change(change)
+      await this.shareApply({ ...share, dirty: share.dirty || r.heads.length !== 1 }, r.heads)
+      this.set({ share: { account: accountId, at: Date.now() } })
+      return r.docs.length > 0
+    } catch (e) { this.share = undefined; this.set({ share: undefined }); await this.backend!.call('share.leave', {}).catch(() => {}); throw e }
+  }
+  /** Vypne synchronizaci tady; nastavení v počítači zůstane. */
+  async stopShare(wipe: boolean) {
+    clearTimeout(this.shareTimer); await this.shareBusy
+    await this.backend!.call('share.leave', { wipe })
+    this.share = undefined; this.set({ share: undefined })
+  }
   soonDav() { if (!this.live || this.solo || !this.data.remotes?.length) return; clearTimeout(this.davTimer); this.davTimer = setTimeout(() => void this.syncDav(), 1500) }
   async syncDav() {
     if (!this.live || this.solo || !this.data.remotes?.some(r => r.on)) return
@@ -1169,7 +1241,7 @@ export class Store {
   }
   open(id: string) {
     const m = this.message(id)
-    if (!m) return this.toast('Původní zpráva už neexistuje.')
+    if (!m) return this.toast(id.startsWith('m:') ? 'Zpráva v tomto počítači zatím není stažená.' : 'Původní zpráva už neexistuje.')
     this.set({ section: 'mail', search: '', filter: 'all', view: m.snoozedUntil ? 'snoozed' : `folder:${m.accountId}:${m.folder}`, event: undefined })
     this.select(id)
   }

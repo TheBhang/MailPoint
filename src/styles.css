@@ -623,3 +623,5 @@ kbd{font:600 11px/1 var(--mono);color:var(--dim);border:1px solid var(--line);bo
 .guests{display:flex;flex-direction:column;gap:3px;margin-left:90px}
 .modal .address{position:relative}
 .modal>footer{position:sticky;bottom:-16px;margin:4px -18px -16px;padding:10px 18px 16px;background:var(--panel)}
+.devices{display:flex;flex-direction:column;gap:10px;padding-bottom:18px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.devices h3{display:flex;align-items:center;gap:8px;margin:0}

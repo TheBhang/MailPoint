@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { CalendarDays, Plus, RefreshCw, Users } from 'lucide-react'
 import { fmtDateTime } from './core/store'
 import type { Remote } from './core/types'
+import { Devices } from './Devices'
 import { Modal, useStore } from './ui'
 
 interface Source { id: string; name: string; username: string; urls: string[]; account?: string }
@@ -46,6 +47,8 @@ export function SyncPage() {
   const up = (k: Remote['kind'], what: string) => { const to = s.home(k), n = loose(k), r = remotes.find(x => x.id === to); return r && n > 0 && <div className="set"><span>{what} jen v tomto počítači: {n}<small>Můžeš je přesunout do „{r.name}“.</small></span><button className="btn" onClick={() => s.set({ ask: { title: `Přesunout do „${r.name}“?`, text: `Nahraje se položek: ${n}. Uvidíš je pak i v ostatních zařízeních.`, label: 'Přesunout', run: () => s.upload(k, to!) } })}>Přesunout…</button></div> }
   const leave = (keep: boolean) => { const x = leaving!; setLeaving(undefined); void s.removeDav(x.id, keep).then(load, e => s.toast(say(e))) }
   return <>
+    <Devices />
+    <h3>Kalendář a kontakty</h3>
     <p className="dim">Kalendář a kontakty budou stejné v MailPointu, v telefonu i na webu služby. Kalendář Googlu a Microsoftu se tu připojit nedá.</p>
     {!s.live && <p className="dim">V ukázce se připojit nejde, nejdřív přidej svůj účet.</p>}
     {list?.map(x => <section className="davs" key={x.id}><div className="line"><h3 className="grow">{x.name}<small className="dim"> {x.username}</small></h3><button className="btn small" onClick={() => setLeaving(x)}>Odpojit…</button></div>

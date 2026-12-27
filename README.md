@@ -23,6 +23,7 @@ MailPoint se spojuje přímo s tvým poštovním serverem. Nemá vlastní server
 - **Úpravy textu:** oprava češtiny, přeformulování, prodloužení, zkrácení a změna tónu. Funguje bez internetu a bez jazykového modelu.
 - **Kalendář:** měsíc, týden a den, opakování, úprava jednoho termínu, upozornění, pozvání lidí a odpovědi na pozvánky.
 - **Kontakty:** skupiny, import a export `.vcf` a `.csv`.
+- **Víc počítačů:** štítky, pravidla, podpisy, úkoly a volby se srovnávají přes tvou vlastní schránku, zašifrované heslem, které znáš jen ty.
 - **Synchronizace** kalendáře a kontaktů se Seznamem, iCloudem, Nextcloudem a dalšími servery s CalDAV a CardDAV.
 - **Na pozadí:** spuštění po přihlášení k počítači a hlídání pošty i se zavřeným oknem.
 - **Čtyři motivy** s vlastním rozložením, světlé i tmavé, s volitelnými barvami.
@@ -85,6 +86,8 @@ Pošta zůstává na serveru, takže se po přidání účtu stáhne sama a oba 
 - Z každé složky se napoprvé stáhne 300 nejnovějších zpráv. Starší jde donačíst nebo najít na serveru.
 
 ## Soukromí a bezpečnost
+
+Synchronizace mezi počítači je dobrovolná. Data se šifrují už v počítači (Argon2id a XChaCha20-Poly1305) a leží ve složce MailPoint-sync ve tvé schránce, takže je nepřečte ani poskytovatel pošty. Zapomenuté heslo k ní nejde obnovit.
 
 Hesla jsou na Windows ve správci hesel systému, na Macu v souboru přístupném jen tvému účtu. MailPoint se spojuje jen s tvými servery, u účtů Microsoft s jeho přihlášením a jednou denně s GitHubem kvůli nové verzi, což jde vypnout. Aktualizace se nainstaluje jen s platným podpisem. Chybu v zabezpečení nahlas podle [SECURITY.md](SECURITY.md).
 

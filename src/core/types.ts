@@ -34,6 +34,8 @@ export interface Message {
   sendAt?: number; fileNames?: string[]
   /** Po kolika dnech bez odpovědi se připomenout. */
   watchDays?: number
+  /** Message-ID, stejné na všech počítačích. */
+  mid?: string
   /** Společný identifikátor konverzace. */
   thread?: string
 }

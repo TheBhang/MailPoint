@@ -31,3 +31,5 @@ jobs:
       - run: cargo build -p mailpoint-server
       - name: Synchronizace proti zkušebnímu kalendářovému serveru
         run: MP_PYTHON=python sh scripts/test-dav.sh npx vitest run src/core/dav.live.test.ts
+      - name: Dva počítače nad jednou schránkou
+        run: MP_PYTHON=python sh scripts/test-mail.sh sh scripts/test-sync.sh npx vitest run src/core/share.live.test.ts

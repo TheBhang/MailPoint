@@ -134,12 +134,20 @@ impl Listed {
     fn attributes(&self) -> &[NameAttribute<'static>] { &self.attributes }
 }
 
+/// Složka se synchronizací nastavení; některé servery ji mají uvnitř doručené pošty.
+pub async fn share_folder(s: &mut Imap) -> Result<Option<String>> {
+    let all = exec(s, "LIST \"\" *", |r| match r { Response::MailboxData(MailboxDatum::List(l)) => vec![l.name.to_string()], _ => vec![] }).await?;
+    Ok(all.into_iter().find(|n| is_share(n)))
+}
+fn is_share(name: &str) -> bool { name.strip_suffix(crate::share::FOLDER).is_some_and(|x| x.is_empty() || x.eq_ignore_ascii_case("INBOX.") || x.eq_ignore_ascii_case("INBOX/")) }
+
 pub async fn folders(s: &mut Imap) -> Result<Folders> {
     let list: Vec<Listed> = exec(s, "LIST \"\" *", |r| match r {
         Response::MailboxData(MailboxDatum::List(l)) => vec![Listed { name: l.name.to_string(), delimiter: l.delimiter.as_ref().map(|d| d.to_string()),
             attributes: l.name_attributes.iter().map(|a| a.clone().into_owned()).collect() }],
         _ => vec![],
     }).await?;
+    let list: Vec<Listed> = list.into_iter().filter(|n| !is_share(n.name())).collect();
     let mut roles: HashMap<&'static str, String> = HashMap::new();
     let (mut all, mut hidden, mut drafts) = (None, vec![], None);
     for n in &list {

@@ -1,6 +1,7 @@
 //! Poštovní motor MailPointu. Rozhraní je jediná metoda `call`.
 mod dav;
 mod imap;
+mod share;
 mod oauth;
 mod spell;
 pub mod vault;
@@ -107,6 +108,7 @@ impl Engine {
             CREATE INDEX IF NOT EXISTS by_mid ON messages(account, message_id);
             CREATE TABLE IF NOT EXISTS contacts(address TEXT PRIMARY KEY, name TEXT, n INTEGER);
             CREATE TABLE IF NOT EXISTS dav(id TEXT PRIMARY KEY, config TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS share(id INTEGER PRIMARY KEY CHECK(id=1), account TEXT NOT NULL, json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL, json TEXT NOT NULL);")?;
         // Sloupec přibyl později; starší data zůstanou a u starších zpráv se hlavička dočte při otevření.
         if db.prepare("SELECT unsub FROM messages LIMIT 0").is_err() { db.execute_batch("ALTER TABLE messages ADD COLUMN unsub TEXT;")?; }
@@ -167,6 +169,13 @@ impl Engine {
             "dav.get" => self.dav(&text("id")?)?.get(&text("href")?).await,
             "dav.put" => self.dav(&text("id")?)?.put(&text("href")?, &text("kind")?, text("data")?, p["etag"].as_str()).await,
             "dav.delete" => self.dav(&text("id")?)?.delete(&text("href")?, &text("etag")?).await,
+            "share.load" => self.share_load(),
+            "share.save" => self.share_save(&p["data"]),
+            "share.look" => self.share_look(&text("accountId")?).await,
+            "share.join" => self.share_join(&text("accountId")?, &text("password")?, p["fresh"] == true).await,
+            "share.pull" => self.share_pull(&serde_json::from_value::<Vec<String>>(p["known"].clone())?).await,
+            "share.push" => self.share_push(&p["doc"], &serde_json::from_value::<Vec<String>>(p["old"].clone())?).await,
+            "share.leave" => self.share_leave(p["wipe"] == true).await,
             "state.get" => self.state_get(),
             "state.put" => self.state_put(p["rev"].as_i64().context("Chybí verze")?, &p["state"]),
             "spell.check" => { let words: Vec<String> = serde_json::from_value(p["words"].clone())?; Ok(tokio::task::spawn_blocking(move || spell::check(&words)).await?) }
@@ -271,6 +280,7 @@ impl Engine {
     async fn remove_account(&self, id: &str) -> Result<Value> {
         let slot = self.slot(id);
         *slot.lock().await = None;
+        self.share_off(Some(id))?;
         self.vault.delete(id)?;
         self.tokens.lock().unwrap().remove(id);
         let mut db = self.db.lock().unwrap();
@@ -514,7 +524,7 @@ impl Engine {
 
     fn list(&self) -> Result<Value> {
         let db = self.db.lock().unwrap();
-        let mut q = db.prepare("SELECT id, account, role, from_name, from_address, to_, cc, subject, substr(text,1,?), date, seen, flagged, attachments, thread FROM messages WHERE gone=0")?;
+        let mut q = db.prepare("SELECT id, account, role, from_name, from_address, to_, cc, subject, substr(text,1,?), date, seen, flagged, attachments, thread, message_id FROM messages WHERE gone=0 AND message_id NOT LIKE '%@mailpoint.sync'")?;
         let rows = q.query_map([SNIPPET as i64], |r| {
             let files: String = r.get(12)?;
             Ok(json!({
@@ -522,7 +532,7 @@ impl Engine {
                 "fromName": r.get::<_, String>(3)?, "fromAddress": r.get::<_, String>(4)?, "to": r.get::<_, String>(5)?, "cc": r.get::<_, String>(6)?,
                 "subject": r.get::<_, String>(7)?, "body": r.get::<_, String>(8)?, "date": r.get::<_, i64>(9)?,
                 "unread": !r.get::<_, bool>(10)?, "flagged": r.get::<_, bool>(11)?,
-                "attachments": serde_json::from_str::<Value>(&files).unwrap_or(json!([])), "thread": r.get::<_, String>(13)?,
+                "attachments": serde_json::from_str::<Value>(&files).unwrap_or(json!([])), "thread": r.get::<_, String>(13)?, "mid": r.get::<_, String>(14)?,
             }))
         })?.collect::<Result<Vec<_>, _>>()?;
         Ok(Value::Array(rows))

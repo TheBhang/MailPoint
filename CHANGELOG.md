@@ -1,5 +1,9 @@
 # Co je nového
 
+## 1.2.0
+
+- Synchronizace mezi počítači: štítky, pravidla, podpisy, šablony, úkoly, volby, připnuté a odložené zprávy jsou všude stejné. Zapíná se v Nastavení → Synchronizace, ukládá se zašifrovaně do vlastní schránky a nepotřebuje účet ani server.
+
 ## 1.1.0
 
 - Náhled PDF, obrázků a textových příloh přímo v aplikaci.

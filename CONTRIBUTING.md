@@ -27,6 +27,7 @@ python3 -m venv .venv
 MP_PYTHON=.venv/bin/python scripts/test-mail.sh cargo test -p mailpoint-engine
 cargo build -p mailpoint-server
 MP_PYTHON=.venv/bin/python scripts/test-dav.sh npx vitest run src/core/dav.live.test.ts
+MP_PYTHON=.venv/bin/python sh scripts/test-mail.sh sh scripts/test-sync.sh npx vitest run src/core/share.live.test.ts
 ```
 
 Nikdy nezkoušej na skutečném účtu. Ladicí sestavení umí běžet nad vlastní složkou: `MP_TEST_DIR=/cesta target/debug/mailpoint`.
