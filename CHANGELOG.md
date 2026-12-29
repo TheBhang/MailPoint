@@ -1,5 +1,20 @@
 # Co je nového
 
+## 1.3.0
+
+Nová stránka Nastavení → Doplňky. Každá věc na ní má vlastní vypínač a bez zapnutí se nic nemění.
+
+- Automatická odpověď v nepřítomnosti. Počítač i MailPoint musí být zapnuté.
+- Import zpráv ze souborů `.eml` a `.mbox` a jejich export do `.eml`.
+- Úkoly srovnávané se serverem přes CalDAV, takže jsou i v telefonu.
+- Šifrované a podepsané zprávy OpenPGP a S/MIME.
+
+Mimo Doplňky:
+
+- Angličtina, přepíná se v Nastavení → Obecné.
+- Postup přihlášení k Outlooku je přímo v okně pro přidání účtu.
+- Oprava: tučný text některých zpráv se ukazoval obyčejným písmem.
+
 ## 1.2.1
 
 - Ikona ve Windows je velký obrys bez pozadí, na tmavé liště bílý a na světlé černý. Platí to i pro ikonu připnutou na liště.

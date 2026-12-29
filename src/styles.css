@@ -637,3 +637,5 @@ kbd{font:600 11px/1 var(--mono);color:var(--dim);border:1px solid var(--line);bo
 .protect{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 14px;border-bottom:1px solid var(--line)}
 .protect .btn.on{background:var(--on);border-color:var(--gold,currentColor);font-weight:600}
 .protect span{flex:1;min-width:160px;margin:0}
+.steps{margin:6px 0 10px;padding-left:20px;line-height:1.5}
+.steps li{margin-bottom:5px}

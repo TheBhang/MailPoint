@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/logo.svg" width="96" alt="">
   <h1>MailPoint</h1>
-  <p><strong>Emailový klient pro Mac a Windows. Česky, zdarma a celý ve tvém počítači.</strong></p>
+  <p><strong>Emailový klient pro Mac a Windows. Česky i anglicky, zdarma a celý ve tvém počítači.</strong></p>
   <p>
     <a href="https://github.com/TheBhang/MailPoint/releases/latest">Stáhnout</a> ·
     <a href="#přidání-účtu">Přidání účtu</a> ·
@@ -26,6 +26,7 @@ MailPoint se spojuje přímo s tvým poštovním serverem. Nemá vlastní server
 - **Víc počítačů:** štítky, pravidla, podpisy, úkoly a volby se srovnávají přes tvou vlastní schránku, zašifrované heslem, které znáš jen ty.
 - **Synchronizace** kalendáře a kontaktů se Seznamem, iCloudem, Nextcloudem a dalšími servery s CalDAV a CardDAV.
 - **Na pozadí:** spuštění po přihlášení k počítači a hlídání pošty i se zavřeným oknem.
+- **Doplňky, které zapneš jen když je chceš:** odpověď v nepřítomnosti, import a export zpráv, úkoly společné s telefonem a šifrované zprávy OpenPGP a S/MIME.
 - **Čtyři motivy** s vlastním rozložením, světlé i tmavé, s volitelnými barvami.
 - **Soukromí:** obrázky z internetu jsou skryté, dokud je nepovolíš, a odběr novinek odhlásíš jedním tlačítkem.
 
@@ -63,12 +64,14 @@ Při prvním spuštění se MailPoint zeptá sám. Další účet přidáš pře
 <details>
 <summary>Postup pro účty Microsoft</summary>
 
-1. Na [portal.azure.com](https://portal.azure.com) otevři App registrations → New registration.
-2. Typ účtů zvol „Accounts in any organizational directory and personal Microsoft accounts“.
+Stejný postup ukáže i MailPoint při přidávání účtu. Stačí jedna registrace, je k ní ale potřeba firemní nebo vlastní adresář Microsoft Entra. Samotný osobní účet Microsoft už nejspíš nestačí.
+
+1. Na [entra.microsoft.com](https://entra.microsoft.com) otevři App registrations → New registration.
+2. Typ účtů zvol který zahrnuje účty všech organizací i osobní účty Microsoft („personal Microsoft accounts“).
 3. V Authentication povol „Allow public client flows“.
 4. Do MailPointu vlož „Application (client) ID“.
 
-Firma může takové přihlášení zakázat.
+Firma může takové přihlášení zakázat. Kdo sestavuje vlastní verzi, může ID vyplnit do `OUTLOOK_APP` v `src/Accounts.tsx` a jeho lidé se pak jen přihlásí.
 </details>
 
 ### Kalendář a kontakty
@@ -77,12 +80,12 @@ Nastavení → Synchronizace → Připojit. U Seznamu a iCloudu se použije při
 
 ## Přechod z jiného programu
 
-Pošta zůstává na serveru, takže se po přidání účtu stáhne sama a oba programy mohou běžet vedle sebe. Kontakty vyexportuj do `.vcf` nebo `.csv` a kalendář do `.ics`, potom je načti v MailPointu přes tři tečky v Kontaktech a Kalendáři. Místní složky, pravidla a štítky se nepřenesou.
+Pošta zůstává na serveru, takže se po přidání účtu stáhne sama a oba programy mohou běžet vedle sebe. Kontakty vyexportuj do `.vcf` nebo `.csv` a kalendář do `.ics`, potom je načti v MailPointu přes tři tečky v Kontaktech a Kalendáři. Zprávy z místních složek vyexportuj do `.eml` nebo `.mbox` a načti je po zapnutí v Nastavení → Doplňky. Pravidla a štítky se nepřenesou.
 
 ## Co zatím neumí
 
 - Kalendář Googlu a Microsoftu, Exchange (EWS) a POP3.
-- Šifrování S/MIME a PGP.
+- Ověřit, kdo vydal certifikát S/MIME, a šifrovat předmět zprávy.
 - Z každé složky se napoprvé stáhne 300 nejnovějších zpráv. Starší jde donačíst nebo najít na serveru.
 
 ## Soukromí a bezpečnost
@@ -111,4 +114,4 @@ Testy a pravidla pro příspěvky popisuje [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## English
 
-MailPoint is a free, local-first email client for macOS and Windows with a Czech interface. It talks directly to your IMAP and SMTP servers, syncs calendars and contacts over CalDAV and CardDAV, and has no server, account or tracking of its own. Built with Tauri, Rust and React, licensed under GPL-3.0-or-later. Downloads are on the [releases page](https://github.com/TheBhang/MailPoint/releases/latest).
+MailPoint is a free, local-first email client for macOS and Windows with a Czech and English interface (switch it in Settings → General). It talks directly to your IMAP and SMTP servers, syncs calendars and contacts over CalDAV and CardDAV, and has no server, account or tracking of its own. Built with Tauri, Rust and React, licensed under GPL-3.0-or-later. Downloads are on the [releases page](https://github.com/TheBhang/MailPoint/releases/latest).

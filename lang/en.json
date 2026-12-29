@@ -1068,5 +1068,18 @@
 "Šifrovanou zprávu nejde poslat skrytým příjemcům.": "An encrypted message can't be sent to blind copy recipients.",
 "Šifrování je vypnuté v nastavení na stránce Doplňky.": "Encryption is off in settings on the Add-ons page.",
 " · platí do {0}": " · valid until {0}",
-" · už neplatí": " · expired"
+" · už neplatí": " · expired",
+"Heslo zadáš jen na stránce Microsoftu, MailPoint ho neuvidí.": "You enter the password only on Microsoft's page, MailPoint never sees it.",
+"Microsoft pouští jen zaregistrované aplikace. Stačí jedna registrace pro všechny tvoje účty. Dělá se ve firemním nebo vlastním adresáři Microsoft Entra, samotný osobní účet na ni nejspíš stačit nebude.": "Microsoft only lets in registered apps. One registration is enough for all your accounts. It is done in a company's or your own Microsoft Entra directory, a personal account alone will probably not be enough.",
+"Jak získat ID aplikace": "How to get the app ID",
+"registraci aplikace": "app registration",
+"a přihlas se účtem Microsoft.": "and sign in with your Microsoft account.",
+"Do názvu napiš MailPoint. U typu účtů vyber možnost, která zahrnuje účty všech organizací i osobní účty Microsoft (personal Microsoft accounts).": "Enter MailPoint as the name. For account types, choose the option that covers accounts in any organization and personal Microsoft accounts.",
+"Klikni na Register, potom v Authentication zapni „Allow public client flows“ a ulož.": "Click Register, then turn on “Allow public client flows” under Authentication and save.",
+"V přehledu zkopíruj „Application (client) ID“ a vlož ho sem.": "Copy the “Application (client) ID” from the overview and paste it here.",
+"ID má tvar 00000000-0000-0000-0000-000000000000": "The ID looks like 00000000-0000-0000-0000-000000000000",
+"Zkopírováno": "Copied",
+"Kopírovat": "Copy",
+"Tady to pak samo doběhne.": "It will then finish here by itself.",
+"Přihlásit u Microsoftu": "Sign in with Microsoft"
 }

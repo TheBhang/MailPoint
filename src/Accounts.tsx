@@ -6,6 +6,9 @@ import { Modal, useStore } from './ui'
 
 const say = (e: unknown) => e instanceof Error ? e.message : String(e)
 const COLORS = ['#e2604f', '#4c8df6', '#3fae6a', '#9b6bf2', '#f2b632', '#2bb3a3', '#e5679a']
+/** ID aplikace MailPoint registrované u Microsoftu. Když je vyplněné, nikdo další nic neregistruje a jen se přihlásí. */
+export const OUTLOOK_APP = ''
+const microsoft = (x?: Found) => x?.auth === 'microsoft' || /(^|\.)outlook\.office365\.com$/i.test(x?.imapHost ?? '')
 interface Found { imapHost: string; imapPort: number; smtpHost: string; smtpPort: number; note: string; auth?: 'password' | 'microsoft' }
 
 const HELP: Record<string, { url: string; label: string }> = {
@@ -18,7 +21,7 @@ const tidy = (p: string) => /^([a-z]{4}\s){3}[a-z]{4}$/i.test(p.trim()) ? p.repl
 function AddAccount({ done }: { done: () => void }) {
   const s = useStore()
   const [f, set] = useState({ fullName: '', address: '', password: '', name: '', username: '' })
-  const [client, setClient] = useState(''), [code, setCode] = useState<{ userCode: string; url: string }>(), alive = useRef(true)
+  const [client, setClient] = useState(OUTLOOK_APP || (s.live && s.data.accounts.find(a => a.clientId)?.clientId) || ''), [code, setCode] = useState<{ userCode: string; url: string }>(), alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const [servers, setServers] = useState<Found>(), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const discover = async () => {
@@ -29,12 +32,12 @@ function AddAccount({ done }: { done: () => void }) {
     e.preventDefault()
     const found = await discover()
     if (!found) return setError('Zkontroluj emailovou adresu.')
-    if (found.auth === 'microsoft' && !client.trim()) return
+    if (microsoft(found) && !client.trim()) return
     setBusy(true); setError('')
-    const { note: _, auth, ...hosts } = found
+    const { note: _, auth: __, ...hosts } = found
     try {
       const account = { ...hosts, fullName: f.fullName.trim(), address: f.address.trim(), username: f.username.trim() || f.address.trim(), name: (f.name.trim() || f.address.split('@')[1].split('.')[0]).toUpperCase(), color: COLORS[(s.live ? s.data.accounts.length : 0) % COLORS.length] }
-      if (auth !== 'microsoft') await s.addAccount(account, tidy(f.password))
+      if (!microsoft(found)) await s.addAccount(account, tidy(f.password))
       else {
         const c = await s.backend!.call<{ userCode: string; url: string; deviceCode: string; interval: number }>('oauth.start', { clientId: client.trim() })
         setCode(c)
@@ -54,10 +57,16 @@ function AddAccount({ done }: { done: () => void }) {
   return <form onSubmit={add} className="form">
     <label>Tvoje jméno<input required value={f.fullName} onChange={put('fullName')} autoComplete="name" /></label>
     <label>Email<input required type="email" value={f.address} onChange={e => { put('address')(e); setServers(undefined) }} onBlur={() => void discover()} autoCapitalize="off" /></label>
-    {servers?.auth === 'microsoft' ? <><p className="dim">Outlook, Hotmail a Microsoft 365 pustí jen aplikaci zaregistrovanou u Microsoftu. Stačí ji zaregistrovat jednou, postup je v souboru README. Pak sem vlož ID aplikace.</p>
-      <label>ID aplikace<input required value={client} onChange={e => setClient(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" autoCapitalize="off" /></label></>
+    {microsoft(servers) ? OUTLOOK_APP ? <p className="dim">Heslo zadáš jen na stránce Microsoftu, MailPoint ho neuvidí.</p> : <>
+      <p className="dim">Microsoft pouští jen zaregistrované aplikace. Stačí jedna registrace pro všechny tvoje účty. Dělá se ve firemním nebo vlastním adresáři Microsoft Entra, samotný osobní účet na ni nejspíš stačit nebude.</p>
+      <details open={!client}><summary>Jak získat ID aplikace</summary><ol className="steps">
+        <li>Otevři <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/CreateApplicationBlade" target="_blank" rel="noreferrer">registraci aplikace</a> a přihlas se účtem Microsoft.</li>
+        <li>Do názvu napiš MailPoint. U typu účtů vyber možnost, která zahrnuje účty všech organizací i osobní účty Microsoft (personal Microsoft accounts).</li>
+        <li>Klikni na Register, potom v Authentication zapni „Allow public client flows“ a ulož.</li>
+        <li>V přehledu zkopíruj „Application (client) ID“ a vlož ho sem.</li></ol></details>
+      <label>ID aplikace<input required pattern="\s*[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\s*" title="ID má tvar 00000000-0000-0000-0000-000000000000" value={client} onChange={e => setClient(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" autoCapitalize="off" /></label></>
       : <label>{help ? 'Heslo aplikace' : 'Heslo'}<input required type="password" value={f.password} onChange={put('password')} autoComplete="off" /></label>}
-    {code && <p role="status">Otevři <a href={code.url} target="_blank" rel="noreferrer">{code.url}</a> a zadej kód <strong className="code">{code.userCode}</strong>. Tady to pak samo doběhne.</p>}
+    {code && <p role="status">Otevři <a href={code.url} target="_blank" rel="noreferrer">{code.url}</a> a zadej kód <strong className="code">{code.userCode}</strong> <button type="button" className="btn small" onClick={() => void navigator.clipboard?.writeText(code.userCode).then(() => s.toast('Zkopírováno'), () => {})}>Kopírovat</button> Tady to pak samo doběhne.</p>}
     {servers && <><p className="dim">{servers.note}{help && <> <a href={help.url} target="_blank" rel="noreferrer">{help.label}</a></>}</p><details><summary>Název účtu a servery</summary><div className="form">
       <label>Název<input value={f.name} onChange={put('name')} placeholder="Podle domény" /></label>
       <label>Uživatel<input value={f.username} onChange={put('username')} placeholder={f.address} autoCapitalize="off" /></label>
@@ -65,7 +74,7 @@ function AddAccount({ done }: { done: () => void }) {
       <label>SMTP<span className="line"><input value={servers.smtpHost} onChange={e => setServers({ ...servers, smtpHost: e.target.value })} /><input className="port" type="number" aria-label="Port SMTP" value={servers.smtpPort} onChange={e => setServers({ ...servers, smtpPort: +e.target.value })} /></span></label>
     </div></details></>}
     {error && <p className="error" role="alert">{error}</p>}
-    <footer><button className="btn primary" disabled={busy}>{code ? 'Čekám na přihlášení…' : busy ? 'Ověřuji přihlášení…' : 'Přidat účet'}</button></footer></form>
+    <footer><button className="btn primary" disabled={busy}>{code ? 'Čekám na přihlášení…' : busy ? 'Ověřuji přihlášení…' : microsoft(servers) ? 'Přihlásit u Microsoftu' : 'Přidat účet'}</button></footer></form>
 }
 
 /** První spuštění: žádná ukázka, rovnou vlastní pošta. */
