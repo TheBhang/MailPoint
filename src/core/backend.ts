@@ -1,5 +1,7 @@
-import { invoke } from '@tauri-apps/api/core'
+import { engine, reply } from './lang'
+import { invoke as raw } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+const invoke = <T>(name: string, args?: Record<string, unknown>): Promise<T> => raw<T>(name, args).catch(e => { throw typeof e === 'string' ? engine(e) : e })
 
 export interface Fresh { version: string; notes?: string }
 export interface Backend {
@@ -37,7 +39,7 @@ export class SignedOut extends Error {}
 
 export const appBackend: Backend = {
   kind: 'app',
-  call: (method, params = {}) => invoke('call', { method, params }),
+  call: async (method, params = {}) => reply(await invoke('call', { method, params }) as never),
   saveAttachment: (id, index) => invoke('save_attachment', { id, index }),
   saveMessage: id => invoke('save_message', { id }),
   saveText: (name, text) => invoke('save_text', { name, text }),
@@ -59,6 +61,8 @@ export const appBackend: Backend = {
 }
 /** Zprávy mezi okny aplikace. Dostanou je všechna okna, adresát si je pozná podle obsahu. */
 export const on = (name: 'state-changed' | 'close-draft' | 'draft-closed' | 'open-page' | 'closing' | 'hidden', f: (x: string) => void) => void listen<string>(name, e => f(e.payload))
+/** Nabídka ikony u hodin je v aplikaci česky, jiný jazyk se jí pošle. */
+export const trayTexts = () => void invoke('tray_texts', { open: 'Otevřít MailPoint', start: 'Nová zpráva', quit: 'Ukončit' }).catch(() => {})
 export const quit = () => void invoke('quit_hidden')
 
 async function post(path: string, body: object) {
@@ -66,7 +70,7 @@ async function post(path: string, body: object) {
     .catch(() => { throw new Error('Server neodpovídá') })
   const v = await r.json().catch(() => ({ error: `Chyba serveru ${r.status}` }))
   if (r.status === 401 && path === '/api/call') throw new SignedOut('Přihlášení vypršelo')
-  if (v.error) throw new Error(v.error)
+  if (v.error) throw new Error(engine(v.error))
   return v
 }
 function saveFile(f: { name: string; data: string }) {

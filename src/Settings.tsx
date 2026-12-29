@@ -1,3 +1,4 @@
+import { LANG, LANGS, LOCALE, setLang, type Lang } from './core/lang'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Puzzle, Settings as Gear, SpellCheck, Signature as Sign, Tag, Trash2, Upload, X, RefreshCw } from 'lucide-react'
@@ -38,6 +39,7 @@ function Autostart() {
 function General() {
   const s = useStore()
   return <>
+    <Row name="Jazyk (Language)" note="Aplikace se po změně znovu načte."><select aria-label="Jazyk" value={LANG} onChange={e => setLang(e.target.value as Lang)}>{LANGS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></Row>
     <Choice k="start" name="Po spuštění otevřít" list={[['all', 'Vše doručené'], ['unread', 'Nepřečtené'], ['calendar', 'Kalendář'], ['tasks', 'Úkoly']]} />
     <Choice k="syncMinutes" name="Kontrolovat poštu" note="Doručená pošta obvykle dorazí hned i mezi kontrolami." list={[[1, 'Každou minutu'], [2, 'Každé 2 minuty'], [5, 'Každých 5 minut'], [15, 'Každých 15 minut'], [30, 'Každých 30 minut']]} />
     <Autostart />
@@ -175,7 +177,7 @@ function Backup() {
 function About() {
   const s = useStore()
   return <><div className="line"><img className="logo" src="/logo.svg" alt="" width="64" height="64" /><div><h2>MailPoint</h2><p className="dim">Verze {__VERSION__}</p></div></div>
-    {s.live && <p>Účty: {s.data.accounts.length}, stažené zprávy: {s.data.messages.filter(m => m.folder !== 'drafts').length.toLocaleString('cs-CZ')}</p>}
+    {s.live && <p>Účty: {s.data.accounts.length}, stažené zprávy: {s.data.messages.filter(m => m.folder !== 'drafts').length.toLocaleString(LOCALE)}</p>}
     <p className="dim">Pošta je uložená v tomto počítači a hesla jen v něm. MailPoint se spojuje jen s tvými poštovními servery, s kalendáři, které připojíš, a s GitHubem kvůli nové verzi. U účtů Microsoft i s jeho přihlášením. Když povolíš obrázky z internetu, stáhnou se ze serverů odesílatele.</p>
     {s.backend?.newVersion && <><Toggle k="updates" name="Hlídat nové verze" note="Jednou denně se podívá na GitHub. Nic neinstaluje bez potvrzení." />
       <footer>{s.ui.fresh ? <button className="btn primary" disabled={s.ui.updating} onClick={() => s.askUpdate()}>{s.ui.updating ? 'Stahuji…' : `Nainstalovat ${s.ui.fresh.version}`}</button> : <button className="btn" onClick={() => void s.checkUpdate(true)}>Zkontrolovat verzi</button>}</footer></>}

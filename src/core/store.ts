@@ -1,3 +1,4 @@
+import { LOCALE } from './lang'
 import { arrival, makeSample, ME } from './sample'
 import { SignedOut, type Backend, type Fresh } from './backend'
 import { merge, type Doc } from './merge'
@@ -14,13 +15,13 @@ import { FOLDERS, uid } from './types'
 
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 export const fmtDateTime = (t: number) =>
-  new Date(t).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+  new Date(t).toLocaleString(LOCALE, { day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 export const splitList = (s: string) => s.split(/[,;]/).map(x => x.trim()).filter(Boolean)
 export const parseView = (view: View) => { const [kind, a = '', ...f] = view.split(':'); return { kind, a, f: f.join(':') } }
 /** Předmět bez Re: a Fwd:, aby šly porovnat zpráva a odpověď. */
 const topic = (s: string) => fold(s).replace(/^((re|fwd?|odp|aw)\s*(\[\d+\])?:\s*)+/, '').trim()
 const say = (e: unknown) => e instanceof Error ? e.message : String(e)
-export const FIND = /^-?(od|komu|predmet|stitek|je|ma|po|pred):/
+export const FIND = /^-?(od|komu|predmet|stitek|je|ma|po|pred|from|to|subject|label|is|has|after|before):/
 /** Datum z hledání: 24.12.2026, 24.12. nebo 2026-12-24. */
 export function findDate(s: string, now = new Date()): number | undefined {
   const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/), cz = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})?$/)
@@ -561,7 +562,7 @@ export class Store {
     return fixed[view] ?? (kind === 'folder' ? this.folderTitle(a, f) : this.label(a)?.name ?? 'Štítek')
   }
 
-  /** Umí od:, komu:, predmet:, stitek:, je:, ma:, po: a pred:. Minus na začátku slova znamená vyloučit. */
+  /** Česky i anglicky: od:, komu:, predmet:, stitek:, je:, ma:, po: a pred:. Minus na začátku slova znamená vyloučit. */
   matches(m: Message, query: string) {
     if (!query.trim()) return true
     const ready = this.hits?.q === fold(query).split(/\s+/).filter(x => x && !FIND.test(x)).join(' '), hit = ready && this.hits!.ids.has(m.id)
@@ -576,14 +577,14 @@ export class Store {
   private finds(m: Message, token: string, all: string, hit: boolean) {
     const i = token.indexOf(':'), value = token.slice(i + 1)
     switch (i > 0 ? token.slice(0, i) : '') {
-      case 'od': return fold(`${m.fromName} ${m.fromAddress}`).includes(value)
-      case 'komu': return fold(`${m.to} ${m.cc}`).includes(value)
-      case 'po': { const t = findDate(value); return t === undefined || m.date >= t }
-      case 'pred': { const t = findDate(value); return t === undefined || m.date < t }
-      case 'predmet': return fold(m.subject).includes(value)
-      case 'stitek': return m.labelIds.some(l => fold(this.label(l)?.name ?? '').includes(value))
-      case 'je': if (value === 'neprectene') return m.unread; if (value === 'priznak') return m.flagged; break
-      case 'ma': if (value === 'priloha') return m.attachments.length > 0; break
+      case 'od': case 'from': return fold(`${m.fromName} ${m.fromAddress}`).includes(value)
+      case 'komu': case 'to': return fold(`${m.to} ${m.cc}`).includes(value)
+      case 'po': case 'after': { const t = findDate(value); return t === undefined || m.date >= t }
+      case 'pred': case 'before': { const t = findDate(value); return t === undefined || m.date < t }
+      case 'predmet': case 'subject': return fold(m.subject).includes(value)
+      case 'stitek': case 'label': return m.labelIds.some(l => fold(this.label(l)?.name ?? '').includes(value))
+      case 'je': case 'is': if (value === 'neprectene' || value === 'unread') return m.unread; if (value === 'priznak' || value === 'flagged') return m.flagged; break
+      case 'ma': case 'has': if (value === 'priloha' || value === 'attachment') return m.attachments.length > 0; break
     }
     return hit || all.includes(token)
   }
@@ -681,7 +682,7 @@ export class Store {
     const week = 7 * 86_400_000
     for (const e of occurrences(this.data.events.filter(e => e.remind !== undefined), from, now + week + 1)) {
       const at = e.start - e.remind! * 60_000
-      if (at > from && at <= now) this.remind?.(e.title, e.allDay ? new Date(e.start).toLocaleDateString('cs-CZ') : fmtDateTime(e.start))
+      if (at > from && at <= now) this.remind?.(e.title, e.allDay ? new Date(e.start).toLocaleDateString(LOCALE) : fmtDateTime(e.start))
     }
     for (const t of this.data.tasks) if (!t.done && t.due && t.due > from && t.due <= now) this.remind?.(`Úkol: ${t.title}`, 'Termín právě vypršel.')
   }
@@ -1159,7 +1160,7 @@ export class Store {
     }
     if (!events.length) return skipped ? 'Událost se složitým opakováním zatím neumím přidat.' : 'V pozvánce není žádná událost.'
     this.importEvents(events.map(e => ({ ...e, color: this.opt('eventColor'), ...(this.opt('eventRemind') >= 0 && { remind: this.opt('eventRemind') }) }))); holes()
-    return `Přidáno do kalendáře: ${events[0].title}, ${events[0].allDay ? new Date(events[0].start).toLocaleDateString('cs-CZ') : fmtDateTime(events[0].start)}`
+    return `Přidáno do kalendáře: ${events[0].title}, ${events[0].allDay ? new Date(events[0].start).toLocaleDateString(LOCALE) : fmtDateTime(events[0].start)}`
   }
   answerOf(id: string) { return this.data.options?.find(o => o.id === `inv:${id}`)?.value as Answer | undefined }
   /** Účet, na který pozvánka přišla. */
@@ -1229,7 +1230,7 @@ export class Store {
     this.removeEvent(e); this.toast('Schůzka je zrušená, hosté dostali zprávu.')
   }
   private async mailInvite(e: CalendarEvent, to: Guest[], method: 'REQUEST' | 'CANCEL', update = false) {
-    const a = this.account(e.host ?? '') ?? this.data.accounts[0], when = e.allDay ? new Date(e.start).toLocaleDateString('cs-CZ') : `${fmtDateTime(e.start)} – ${fmtDateTime(e.end)}`
+    const a = this.account(e.host ?? '') ?? this.data.accounts[0], when = e.allDay ? new Date(e.start).toLocaleDateString(LOCALE) : `${fmtDateTime(e.start)} – ${fmtDateTime(e.end)}`
     const head = method === 'CANCEL' ? 'Zrušeno' : update ? 'Změna' : 'Pozvánka'
     await this.backend!.call('mail.send', { accountId: a.id, to: to.map(g => g.address).join(', '), cc: '', bcc: '', subject: `${head}: ${e.title}`, files: [],
       body: [`${head}: ${e.title}`, `Kdy: ${when}`, e.place && `Kde: ${e.place}`, e.notes && `\n${e.notes}`].filter(Boolean).join('\n'), calendar: inviteIcs(e, { address: a.address, name: a.fullName || a.address }, method === 'CANCEL' ? to : e.guests ?? to, method, this.data.events) })

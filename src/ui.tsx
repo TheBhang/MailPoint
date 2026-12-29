@@ -1,3 +1,4 @@
+import { LOCALE } from './core/lang'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, X } from 'lucide-react'
@@ -127,7 +128,7 @@ export function Avatar({ name, size = 30 }: { name: string; size?: number }) {
 }
 
 export const toInput = (t: number) => { const d = new Date(t); return new Date(t - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
-export const time = (t: number) => new Date(t).toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' })
+export const time = (t: number) => new Date(t).toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' })
 export const dayKey = (t: number) => new Date(t).toDateString()
 export const WAIT: [number, string][] = [[1, 'za den'], [3, 'za 3 dny'], [7, 'za týden'], [14, 'za 2 týdny']]
 /** Uloží text do Stažených, v prohlížeči ho stáhne. */

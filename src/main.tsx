@@ -1,11 +1,13 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App, DraftWindow } from './App'
-import { appBackend, on, quit, webBackend, webSession } from './core/backend'
+import { LANG } from './core/lang'
+import { appBackend, on, quit, trayTexts, webBackend, webSession } from './core/backend'
 import type { Dialog } from './core/store'
 import { store } from './ui'
 import './styles.css'
 
+document.documentElement.lang = LANG
 const inApp = '__TAURI_INTERNALS__' in window, draft = inApp ? new URLSearchParams(location.search).get('draft') : null
 if (draft) {
   store.set({ welcome: 'wait' })
@@ -14,6 +16,7 @@ if (draft) {
   on('close-draft', id => { if (id === draft) void (store.live ? store.leave() : appBackend.closeDraft!()) })
 } else if (inApp) {
   store.set({ welcome: 'wait' })
+  if (LANG !== 'cs') trayTexts()
   void store.connect(appBackend)
   appBackend.onChange!(() => void store.sync(false))
   appBackend.onMailto!(url => store.mailto(url))

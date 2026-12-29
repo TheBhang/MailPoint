@@ -1,3 +1,4 @@
+import { LOCALE } from './core/lang'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, MailOpen, MoreHorizontal, Plus, Repeat, Trash2, Upload, X } from 'lucide-react'
 import { columns, occurrences, parseIcs, restart, toIcs } from './core/calendar'
@@ -12,7 +13,7 @@ const HOUR = 48
 const DAY = 86_400_000
 type Shape = Options['calendarView']
 const dayOf = (d: Date, n = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
-const cs = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('cs-CZ', o)
+const cs = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString(LOCALE, o)
 
 export function Calendar() {
   const s = useStore(), view = s.opt('calendarView'), sunday = s.opt('sunday'), [at, setAt] = useState(() => dayOf(new Date())), file = useRef<HTMLInputElement>(null)
@@ -60,7 +61,7 @@ function Month({ days, month, events, open }: { days: Date[]; month: number; eve
     <div className="month" ref={box}>{days.map(d => {
       const list = events.filter(e => on(e, d)), shown = list.length > fit ? Math.max(fit - 1, 0) : list.length
       return <div key={+d} className={`day${d.getMonth() !== month ? ' other' : ''}${dayKey(+d) === dayKey(Date.now()) ? ' today' : ''}`} onDoubleClick={() => s.newEvent(+d)}>
-        <button className="num" title="Přidat událost" aria-label={`Přidat událost ${d.toLocaleDateString('cs-CZ')}`} onClick={() => s.newEvent(+d)}>{d.getDate()}</button>
+        <button className="num" title="Přidat událost" aria-label={`Přidat událost ${d.toLocaleDateString(LOCALE)}`} onClick={() => s.newEvent(+d)}>{d.getDate()}</button>
         {list.slice(0, shown).map(e => <EventButton key={`${e.id}${e.start}`} e={e} d={d} />)}
         {shown < list.length && <button className="rest" onClick={() => open(d)}>{shown ? `a další (${list.length - shown})` : `Události (${list.length})`}</button>}</div>
     })}</div></>
@@ -145,7 +146,7 @@ export function EventDialog({ event }: { event: CalendarEvent }) {
   const close = () => s.set({ event: undefined }), bad = !(e.end > e.start), locked = s.readOnly(event), cals = s.places('events')
   const date = (v: string, k: 'start' | 'end') => { const t = new Date(v).getTime(); if (!t) return; set(k === 'start' ? restart(e, t, t + Math.max(e.end - e.start, 0)) : { ...e, end: t }) }
   return <Modal title="Událost" close={close}>
-    {at !== undefined && !locked && <div className="views scope" role="group" aria-label="Co upravit">{([[true, `Jen ${new Date(at).toLocaleDateString('cs-CZ')}`], [false, 'Celá řada']] as [boolean, string][]).map(([v, t]) => <button type="button" key={t} aria-pressed={one === v} className={one === v ? 'on' : ''} onClick={() => { setOne(v); set(v ? only() : event) }}>{t}</button>)}</div>}
+    {at !== undefined && !locked && <div className="views scope" role="group" aria-label="Co upravit">{([[true, `Jen ${new Date(at).toLocaleDateString(LOCALE)}`], [false, 'Celá řada']] as [boolean, string][]).map(([v, t]) => <button type="button" key={t} aria-pressed={one === v} className={one === v ? 'on' : ''} onClick={() => { setOne(v); set(v ? only() : event) }}>{t}</button>)}</div>}
     {locked && <p className="dim">Tenhle kalendář je jen pro čtení.</p>}
     <label>Název<input value={e.title} onChange={x => set({ ...e, title: x.target.value })} /></label>
     <label>Místo<input value={e.place ?? ''} onChange={x => set({ ...e, place: x.target.value })} /></label>
@@ -157,7 +158,7 @@ export function EventDialog({ event }: { event: CalendarEvent }) {
     {!one && e.at === undefined && <label>Opakovat<select value={e.repeat ?? ''} onChange={x => set({ ...e, repeat: (x.target.value || undefined) as CalendarEvent['repeat'], until: undefined, every: undefined, days: undefined, nth: undefined, count: undefined, skip: undefined })}><option value="">Neopakovat</option><option value="day">Každý den</option><option value="week">Každý týden</option><option value="month">Každý měsíc</option><option value="year">Každý rok</option></select></label>}
     {e.repeat && <>
       <label>{{ day: 'Po dnech', week: 'Po týdnech', month: 'Po měsících', year: 'Po letech' }[e.repeat]}<input type="number" min={1} max={99} value={e.every ?? 1} onChange={x => { const n = Math.min(99, Math.floor(+x.target.value)); set({ ...e, every: n > 1 ? n : undefined }) }} /></label>
-      {e.repeat === 'week' && <div className="wdays" role="group" aria-label="Dny v týdnu">{[1, 2, 3, 4, 5, 6, 0].map(d => { const first = new Date(e.start).getDay(), days = e.days ?? [first], on = days.includes(d); return <button type="button" key={d} aria-pressed={on} className={on ? 'on' : ''} disabled={d === first && on} onClick={() => { const next = on ? days.filter(x => x !== d) : [...days, d]; set({ ...e, days: next.length > 1 ? next : undefined }) }}>{['ne', 'po', 'út', 'st', 'čt', 'pá', 'so'][d]}</button> })}</div>}
+      {e.repeat === 'week' && <div className="wdays" role="group" aria-label="Dny v týdnu">{[1, 2, 3, 4, 5, 6, 0].map(d => { const first = new Date(e.start).getDay(), days = e.days ?? [first], on = days.includes(d); return <button type="button" key={d} aria-pressed={on} className={on ? 'on' : ''} disabled={d === first && on} onClick={() => { const next = on ? days.filter(x => x !== d) : [...days, d]; set({ ...e, days: next.length > 1 ? next : undefined }) }}>{cs(new Date(2024, 0, 7 + d), { weekday: 'short' })}</button> })}</div>}
       {e.repeat === 'month' && <label>V měsíci<select value={e.nth ?? 0} onChange={x => set({ ...e, nth: +x.target.value || undefined })}><option value={0}>{new Date(e.start).getDate()}. den</option><option value={Math.ceil(new Date(e.start).getDate() / 7)}>{Math.ceil(new Date(e.start).getDate() / 7)}. {cs(new Date(e.start), { weekday: 'long' })}</option>{(e.nth === -1 || new Date(e.start + 7 * DAY).getMonth() !== new Date(e.start).getMonth()) && <option value={-1}>poslední {cs(new Date(e.start), { weekday: 'long' })}</option>}</select></label>}
       <label>Opakovat do<input type="date" value={e.until ? toInput(e.until).slice(0, 10) : ''} onChange={x => { const d = new Date(`${x.target.value}T23:59:59`); set({ ...e, until: +d || undefined, count: undefined }) }} /></label>
       {e.count && <p className="dim">Opakuje se {e.count}×.</p>}</>}

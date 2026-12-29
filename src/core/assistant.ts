@@ -1,3 +1,4 @@
+import { LOCALE } from './lang'
 import type { Message, Template } from './types'
 
 /** Výtah zprávy podle jednoduchých pravidel, bez AI; rozhraní to uživateli říká. */
@@ -5,7 +6,7 @@ export function summarize(m: Message): string[] {
   const sentences = m.body.split('\n').filter(l => l.trim() && !l.startsWith('>'))
     .flatMap(l => l.replace(/([.!?])\s+(?=\p{Lu})/gu, '$1\n').split('\n')).map(s => s.trim()).filter(s => s.length > 12)
   const score = (s: string) =>
-    (/\d/.test(s) ? 2 : 0) + (s.includes('?') ? 2 : 0) + (/pros|potřeb|potvr|termín|splatnost/i.test(s) ? 2 : 0)
+    (/\d/.test(s) ? 2 : 0) + (s.includes('?') ? 2 : 0) + (/pros|potřeb|potvr|termín|splatnost|please|need|confirm|deadline|due/i.test(s) ? 2 : 0)
   return sentences.map((s, i) => ({ s, i })).sort((a, b) => score(b.s) - score(a.s) || a.i - b.i)
     .slice(0, 3).sort((a, b) => a.i - b.i).map(x => x.s)
 }
@@ -17,4 +18,4 @@ export const TEMPLATES: Template[] = [
 ]
 /** {podpis} se vyplní jen tam, kde účet nemá vlastní podpis. */
 export const fillTemplate = (text: string, x: { me: string; to: string; signed: boolean }) =>
-  text.replace(/\{podpis\}/gi, x.signed ? '' : `S pozdravem\n${x.me}`).replace(/\{jméno\}/gi, x.to).replace(/\{datum\}/gi, new Date().toLocaleDateString('cs-CZ')).trimEnd()
+  text.replace(/\{(podpis|signature)\}/gi, x.signed ? '' : `S pozdravem\n${x.me}`).replace(/\{(jméno|name)\}/gi, x.to).replace(/\{(datum|date)\}/gi, new Date().toLocaleDateString(LOCALE)).trimEnd()

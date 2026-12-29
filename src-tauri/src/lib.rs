@@ -166,12 +166,24 @@ fn finish(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(90)); quit_hidden(app) });
 }
+#[cfg(not(target_os = "macos"))]
+fn tray_menu(app: &AppHandle, open: &str, new: &str, quit: &str) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    let item = |id, text: &str| tauri::menu::MenuItemBuilder::with_id(id, text).build(app);
+    tauri::menu::MenuBuilder::new(app).item(&item("open", open)?).item(&item("new", new)?).separator().item(&item("quit", quit)?).build()
+}
+/// Nabídka ikony u hodin v jiném jazyce.
+#[tauri::command]
+fn tray_texts(app: AppHandle, open: String, start: String, quit: String) {
+    #[cfg(not(target_os = "macos"))]
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(&app, &open, &start, &quit)) { tray.set_menu(Some(menu)).ok(); }
+    #[cfg(target_os = "macos")]
+    let _ = (app, open, start, quit);
+}
 /// Ikona u hodin: ukáže okno, začne zprávu nebo aplikaci ukončí.
 #[cfg(not(target_os = "macos"))]
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    use tauri::{menu::{MenuBuilder, MenuItemBuilder}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
-    let item = |id, text| MenuItemBuilder::with_id(id, text).build(app);
-    let menu = MenuBuilder::new(app).item(&item("open", "Otevřít MailPoint")?).item(&item("new", "Nová zpráva")?).separator().item(&item("quit", "Ukončit")?).build()?;
+    use tauri::{tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
+    let menu = tray_menu(app, "Otevřít MailPoint", "Nová zpráva", "Ukončit")?;
     TrayIconBuilder::with_id("main").icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?).tooltip("MailPoint").menu(&menu).show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id().as_ref() { "open" => show(app), "new" => open_mailto(app, "mailto:".into()), "quit" => finish(app), _ => {} })
         .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { show(t.app_handle()) })
@@ -292,7 +304,7 @@ pub fn run() {
             #[cfg(windows)]
             if matches!(_event, WindowEvent::Focused(true) | WindowEvent::ScaleFactorChanged { .. }) { paint(_window) }
         })
-        .invoke_handler(tauri::generate_handler![call, save_attachment, save_message, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, open_draft, close_draft, set_title, show_main, quit_hidden, update_check, update_install, set_background, autostart, #[cfg(debug_assertions)] test_report])
+        .invoke_handler(tauri::generate_handler![call, save_attachment, save_message, tray_texts, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, open_draft, close_draft, set_title, show_main, quit_hidden, update_check, update_install, set_background, autostart, #[cfg(debug_assertions)] test_report])
         .setup(|app| {
             let engine = Arc::new(open_engine(app.path().app_data_dir()?)?);
             let first = std::env::args().skip(1).filter(|a| a.to_ascii_lowercase().starts_with("mailto:")).collect();

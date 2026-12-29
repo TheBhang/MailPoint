@@ -1,3 +1,4 @@
+import { LOCALE } from './core/lang'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive, ArrowLeft, CalendarCheck, CalendarPlus, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Hourglass, Inbox, Printer, UserPlus,
@@ -187,7 +188,7 @@ function shortDate(m: Message) {
   const t = m.returnedAt ?? m.date
   if (dayKey(t) === dayKey(Date.now())) return time(t)
   const d = new Date(t)
-  return Date.now() - t < 6 * 86_400_000 ? `${d.toLocaleDateString('cs-CZ', { weekday: 'short' })} ${time(t)}` : d.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })
+  return Date.now() - t < 6 * 86_400_000 ? `${d.toLocaleDateString(LOCALE, { weekday: 'short' })} ${time(t)}` : d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })
 }
 
 type Line = { top: number; head: string } | { top: number; m: Message }
@@ -361,21 +362,21 @@ export function Reader() {
         <Menu title="Přidat štítek" className="icon" items={labelItems(ids)}><Tag size={15} /></Menu></span>
     </div>
     <div className="from"><Avatar name={m.fromName} size={42} /><div><strong>{m.fromName}</strong> {m.fromName !== m.fromAddress && <span className="dim">{m.fromAddress}</span>}
-      {gone && <span className="dim off">Odhlášeno {new Date(gone).toLocaleDateString('cs-CZ')}</span>}<br /><span className="dim">komu</span> {m.to ? <People key={`${m.id}t`} list={m.to} /> : '–'}{m.cc && <><span className="dim">, kopie</span> <People key={`${m.id}c`} list={m.cc} /></>}</div>
+      {gone && <span className="dim off">Odhlášeno {new Date(gone).toLocaleDateString(LOCALE)}</span>}<br /><span className="dim">komu</span> {m.to ? <People key={`${m.id}t`} list={m.to} /> : '–'}{m.cc && <><span className="dim">, kopie</span> <People key={`${m.id}c`} list={m.cc} /></>}</div>
       <div className="when"><time>{fmtDateTime(m.date)}</time><span>
         <button className="icon" title="Odpovědět" aria-label="Odpovědět na zprávu" onClick={() => s.respond('reply', m)}><Reply size={16} /></button>
         {m.folder !== 'sent' && !draft && !s.person(m.fromAddress) && <button className="icon noprint" title="Uložit odesílatele do kontaktů" aria-label="Uložit odesílatele do kontaktů" onClick={() => s.editPerson({ name: m.fromName === m.fromAddress ? '' : m.fromName, emails: [m.fromAddress.toLowerCase()] })}><UserPlus size={16} /></button>}
         <button className="icon" title="Přeposlat" aria-label="Přeposlat zprávu" onClick={() => s.respond('forward', m)}><Forward size={16} /></button>
         <button className="icon noprint" title="Vytisknout" aria-label="Vytisknout zprávu" onClick={() => s.backend ? s.backend.print() : window.print()}><Printer size={16} /></button></span></div>
     </div>
-    {thread.length > 1 && <details className="thread"><summary>Konverzace: {thread.length} zpráv{thread.length < 5 ? 'y' : ''}</summary>
+    {thread.length > 1 && <details className="thread"><summary>{`Konverzace, zpráv: ${thread.length}`}</summary>
       {thread.map(x => <button key={x.id} className={x.id === m.id ? 'on' : ''} onClick={() => s.select(x.id)}><strong>{x.fromName}</strong><span>{x.body.replace(/\s+/g, ' ').slice(0, 120)}</span><time>{fmtDateTime(x.date)}</time></button>)}</details>}
     {m.attachments.length > 0 && <div className="files">{m.attachments.map((a, i) => s.live && canPreview(a.name) ? <span className="file" key={i}><button title="Zobrazit" onClick={() => setPeek({ id: m.id, i })}><FileText size={14} />{a.name} <span className="dim">({a.size})</span></button><button title="Uložit do Stažených" aria-label={`Uložit ${a.name}`} onClick={() => download(i)}><Download size={14} /></button></span>
       : <button key={i} title="Uložit do Stažených" onClick={() => download(i)}><FileText size={14} />{a.name} <span className="dim">({a.size})</span></button>)}</div>}
     <div className="scroll">
       {summary === m.id && <div className="summary"><h3><ListTree size={14} />Hlavní body</h3><ul>{summarize({ ...m, body: loaded?.text || m.body }).map(x => <li key={x}>{x}</li>)}</ul><p className="dim">Věty jsou vybrané přímo ze zprávy.</p></div>}
       {(loaded?.error || loaded?.note) && <p className="error">{loaded.error ?? loaded.note}</p>}
-      {watch && <p className="remote watch"><Hourglass size={14} />{watch.due ? `Do ${new Date(watch.until).toLocaleDateString('cs-CZ')} nepřišla odpověď.` : `Čekáš na odpověď. Připomenutí přijde ${new Date(watch.until).toLocaleDateString('cs-CZ')}.`}
+      {watch && <p className="remote watch"><Hourglass size={14} />{watch.due ? `Do ${new Date(watch.until).toLocaleDateString(LOCALE)} nepřišla odpověď.` : `Čekáš na odpověď. Připomenutí přijde ${new Date(watch.until).toLocaleDateString(LOCALE)}.`}
         <button className="btn small" onClick={() => s.respond('reply', m, 'Dobrý den,\n\njen se připomínám se zprávou níže. Budu rád za odpověď.')}>Napsat připomenutí</button><button className="btn small" onClick={() => s.unwatch(watch.id)}>Už nehlídat</button></p>}
       {invite >= 0 && (s.live ? <InviteBox key={m.id} m={m} index={m.attachments[invite].index ?? invite} ready={!!loaded} /> : <p className="remote"><CalendarPlus size={14} />Zpráva obsahuje pozvánku.</p>)}
       {serverDraft && <p className="remote">Tohle je rozepsaná zpráva z jiného programu.<button className="btn small" onClick={() => s.newDraft({ accountId: m.accountId, to: m.to, cc: m.cc, subject: m.subject, body: loaded?.text ?? m.body })}>Pokračovat v psaní</button></p>}
@@ -404,7 +405,7 @@ function InviteBox({ m, index, ready }: { m: Message; index: number; ready: bool
   const show = { label: 'Kalendář', run: () => s.set({ section: 'calendar' }) }, e = i.event, me = s.invited(m, i), answer = s.answerOf(i.uid), mine = m.folder === 'sent' || i.organizer?.address === me?.address.toLowerCase()
   if (i.method === 'REPLY') { queueMicrotask(() => s.guestAnswered(m, i)); const p = i.people[0], a = ANSWERS.find(x => x[0] === p?.status); return p && a ? <p className="remote"><CalendarCheck size={14} /><span><strong>{p.name}</strong> {a[2]}: {i.title}</span></p> : null }
   const reply = (a: Answer) => { setBusy(true); s.answerInvite(m, text, a).then(t => s.toast(t, undefined, a === 'DECLINED' ? undefined : show), x => s.toast(String(x.message ?? x))).finally(() => setBusy(false)) }
-  const when = e && (e.allDay ? new Date(e.start).toLocaleDateString('cs-CZ') : `${fmtDateTime(e.start)} – ${new Date(e.end).toDateString() === new Date(e.start).toDateString() ? new Date(e.end).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) : fmtDateTime(e.end)}`)
+  const when = e && (e.allDay ? new Date(e.start).toLocaleDateString(LOCALE) : `${fmtDateTime(e.start)} – ${new Date(e.end).toDateString() === new Date(e.start).toDateString() ? new Date(e.end).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : fmtDateTime(e.end)}`)
   const have = s.data.events.some(x => x.uid === i.uid || x.id === `ics:${i.uid}`), clash = e && !e.allDay && i.method !== 'CANCEL' ? occurrences(s.data.events, e.start, e.end).find(x => !x.allDay && x.uid !== i.uid && x.end > e.start && x.start < e.end) : undefined
   return <div className="remote invite"><CalendarPlus size={18} /><div className="grow"><strong>{i.title}</strong>
     <div className="dim">{i.method === 'CANCEL' ? 'Schůzka je zrušená.' : [when ?? 'Neobvyklé opakování, do kalendáře se nevejde.', e?.repeat && 'opakuje se', e?.place].filter(Boolean).join(' · ')}</div>
