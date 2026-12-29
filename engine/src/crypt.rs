@@ -365,7 +365,7 @@ mod tests {
         assert!(d.0.key_import(text.as_bytes(), Some("jiné")).is_err());
         assert_eq!(d.0.key_import(text.as_bytes(), Some("dlouhé heslo")).unwrap()["added"][0], "jan@a.example");
         assert!(d.0.unwrap(&mail(&b.0, &b.1, "pgp", (false, true), "jan@a.example").unwrap()).unwrap().encrypted);
-        for p in [a, b, c, d] { std::fs::remove_dir_all(p.2).unwrap(); }
+        for p in [a, b, c, d] { std::fs::remove_dir_all(p.2).ok(); }
     }
     #[test]
     fn smime_messages_between_two_people() {
@@ -380,7 +380,7 @@ mod tests {
         // Platný podpis pod cizí adresou.
         let raw = String::from_utf8(mail(&a.0, &a.1, "smime", (true, false), "petr@b.example").unwrap()).unwrap().replacen("From: jan@a.example", "From: sef@a.example", 1);
         assert_eq!(b.0.unwrap(raw.as_bytes()).unwrap().state, Some("other"));
-        for p in [a, b] { std::fs::remove_dir_all(p.2).unwrap(); }
+        for p in [a, b] { std::fs::remove_dir_all(p.2).ok(); }
     }
     /// Zprávy a klíče vytvořené v OpenSSL a PGPy.
     #[test]
@@ -403,13 +403,13 @@ mod tests {
         a.0.key_create("x").unwrap();
         let raw = mail(&a.0, &a.1, "pgp", (true, true), "petr@b.example").unwrap();
         if let Ok(d) = std::env::var("MP_CRYPT_OUT") { std::fs::write(format!("{d}/pro-pgpy.eml"), raw).unwrap(); std::fs::write(format!("{d}/jan.asc"), openpgp::armor(&a.0.publics("pgp", "jan@a.example").unwrap()[0]).unwrap()).unwrap(); }
-        std::fs::remove_dir_all(a.2).unwrap();
+        std::fs::remove_dir_all(a.2).ok();
     }
     #[test]
     fn plain_mail_stays_plain() {
         let a = person("jan@a.example");
         let o = a.0.unwrap(b"From: x@y.example\r\nSubject: a\r\n\r\nAhoj\r\n").unwrap();
         assert!(o.kind.is_empty() && o.inner.is_none());
-        std::fs::remove_dir_all(a.2).unwrap();
+        std::fs::remove_dir_all(a.2).ok();
     }
 }

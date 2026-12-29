@@ -39,5 +39,5 @@ async fn files_and_away() {
     let raw = B64.decode(e.call("mail.export", json!({ "id": sent["id"] })).await.unwrap()["data"].as_str().unwrap()).unwrap();
     let raw = String::from_utf8_lossy(&raw).into_owned();
     assert!(raw.contains("Auto-Submitted: auto-replied") && raw.contains("In-Reply-To: <i1@extra.example>"), "{raw}");
-    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(dir).ok();
 }

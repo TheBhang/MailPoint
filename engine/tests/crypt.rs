@@ -38,5 +38,5 @@ async fn encrypted_mail_over_server() {
     let list = e.call("mail.list", json!({})).await.unwrap();
     let m = list.as_array().unwrap().iter().find(|m| m["subject"] == "Crypt dál").unwrap().clone();
     assert_eq!(m["attachments"][0]["name"], "plán.txt", "{m}");
-    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(dir).ok();
 }
