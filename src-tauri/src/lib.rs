@@ -68,6 +68,14 @@ async fn save_attachment(app: AppHandle, core: State<'_, Core>, id: String, inde
     Ok(json!({ "name": path.file_name().map(|n| n.to_string_lossy()), "path": path }))
 }
 
+/// Zprávy jako soubory .eml ve Stažených.
+#[tauri::command]
+async fn save_message(app: AppHandle, core: State<'_, Core>, id: String) -> Res<Value> {
+    let (name, data) = core.engine.export(&id).await.map_err(err)?;
+    let path = save_new(&app.path().download_dir().map_err(err)?, &name, &data)?;
+    Ok(json!({ "name": path.file_name().map(|n| n.to_string_lossy()), "path": path }))
+}
+
 /// Záloha nastavení; jméno i umístění hlídá stejná funkce jako u příloh.
 #[tauri::command]
 fn save_text(app: AppHandle, name: String, text: String) -> Res<Value> {
@@ -284,7 +292,7 @@ pub fn run() {
             #[cfg(windows)]
             if matches!(_event, WindowEvent::Focused(true) | WindowEvent::ScaleFactorChanged { .. }) { paint(_window) }
         })
-        .invoke_handler(tauri::generate_handler![call, save_attachment, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, open_draft, close_draft, set_title, show_main, quit_hidden, update_check, update_install, set_background, autostart, #[cfg(debug_assertions)] test_report])
+        .invoke_handler(tauri::generate_handler![call, save_attachment, save_message, save_text, zoom, reveal, notify, badge, print_page, pending_mailto, open_draft, close_draft, set_title, show_main, quit_hidden, update_check, update_install, set_background, autostart, #[cfg(debug_assertions)] test_report])
         .setup(|app| {
             let engine = Arc::new(open_engine(app.path().app_data_dir()?)?);
             let first = std::env::args().skip(1).filter(|a| a.to_ascii_lowercase().starts_with("mailto:")).collect();

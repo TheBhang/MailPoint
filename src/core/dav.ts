@@ -1,8 +1,8 @@
-import { eventKey, parseIcs, patchIcs, toIcs } from './calendar'
+import { eventKey, parseIcs, parseTasks, patchIcs, patchTask, taskKey, toIcs, toTask } from './calendar'
 import { mergePeople, parseCard, patchCard, personKey, toVcf } from './contacts'
-import { uid, type CalendarEvent, type Link, type MailData, type Person, type Remote } from './types'
+import { uid, type CalendarEvent, type Link, type MailData, type Person, type Remote, type Task } from './types'
 
-type Item = CalendarEvent | Person
+type Item = CalendarEvent | Person | Task
 type Call = <T>(method: string, params?: object) => Promise<T>
 export interface Host { readonly data: MailData; change(p: Partial<MailData>): void; toast(text: string): void; confirm(title: string, text: string): Promise<boolean>
   /** Uživatel mohl synchronizaci během čekání vypnout; pak se už nesmí nic měnit ani mazat. */
@@ -22,6 +22,11 @@ const kinds = {
     list: (d: MailData): Item[] => d.people ?? [], set: (l: Item[]) => ({ people: l as Person[] }), key: (x: Item) => personKey(x as Person), ext: 'vcf', what: 'kontaktů',
     parse: (t: string): Item[] => { const p = parseCard(t); return p ? [p] : [] }, write: (raw: string | undefined, l: Item[]) => raw ? patchCard(raw, l[0] as Person) : toVcf(l as Person[]),
     name: (x: Item) => (x as Person).name,
+  },
+  tasks: {
+    list: (d: MailData): Item[] => d.tasks, set: (l: Item[]) => ({ tasks: l as Task[] }), key: (x: Item) => taskKey(x as Task), ext: 'ics', what: 'úkolů',
+    parse: (t: string): Item[] => parseTasks(t), write: (raw: string | undefined, l: Item[]) => raw ? patchTask(raw, l as Task[]) : toTask(l as Task[]),
+    name: (x: Item) => (x as Task).title,
   },
 }
 const linkId = (r: Remote, href: string) => `${r.id}|${href}`
@@ -64,11 +69,12 @@ function take(h: Host, r: Remote, c: Changes) {
         e.color = m?.color ?? r.color ?? e.color; if (m?.messageId) e.messageId = m.messageId
         // Hosté se na server neposílají, iCloud by jim poslal druhou pozvánku.
         if (m?.guests) Object.assign(e, { guests: m.guests, host: m.host, sent: m.sent })
-      } else if (mine && !old) x = { ...mergePeople([mine as Person], [{ ...fresh as Person }]).people[0], uid: fresh.uid, cal: r.id }
+      } else if (r.kind === 'tasks') { const from = (mine as Task | undefined)?.messageId; if (from) (x as Task).messageId = from }
+      else if (mine && !old) x = { ...mergePeople([mine as Person], [{ ...fresh as Person }]).people[0], uid: fresh.uid, cal: r.id }
       if (old && mine && dirty(mine.id, old.items[mine.id]) && k.key(mine) !== k.key(x)) {
         lost.push(k.name(mine))
         // Moje verze zůstane vedle té ze serveru; u kontaktu by dva lidé měli stejnou adresu, tak se údaje spojí.
-        if (r.kind === 'events') { const id = uid(); items.set(id, { ...mine, id, uid: undefined, cal: undefined, title: `${k.name(mine)} (moje verze)` } as Item) }
+        if (r.kind !== 'people') { const id = uid(); items.set(id, { ...mine, id, uid: undefined, cal: undefined, title: `${k.name(mine)} (moje verze)` } as Item) }
         else x = { ...mergePeople([x as Person], [mine as Person]).people[0], cal: r.id }
       }
       items.set(x.id, x); next.items[x.id] = base; seen.add(x.id)
@@ -77,7 +83,7 @@ function take(h: Host, r: Remote, c: Changes) {
     links.set(next.id, next)
   }
   h.change({ ...k.set([...items.values()]), links: [...links.values()] })
-  if (lost.length) h.toast(`Změnilo i jiné zařízení: ${lost.slice(0, 3).join(', ')}. ${r.kind === 'events' ? 'Tvoje verze zůstala jako kopie.' : 'Údaje jsou spojené.'}`)
+  if (lost.length) h.toast(`Změnilo i jiné zařízení: ${lost.slice(0, 3).join(', ')}. ${r.kind !== 'people' ? 'Tvoje verze zůstala jako kopie.' : 'Údaje jsou spojené.'}`)
 }
 /** Místní protějšek položky ze serveru: už propojený, nebo stejný a zatím nepropojený. */
 function twinOf(items: Map<string, Item>, r: Remote, x: Item, old?: Link): Item | undefined {
@@ -86,6 +92,7 @@ function twinOf(items: Map<string, Item>, r: Remote, x: Item, old?: Link): Item 
     const e = x as CalendarEvent, same = (y: Item) => ((y as CalendarEvent).uid ?? y.id.replace(/^ics:/, '')) === e.uid && (y as CalendarEvent).at === e.at
     return Object.keys(old?.items ?? {}).map(id => items.get(id)).find(y => y && same(y)) ?? l.find(y => (!y.cal || y.cal === r.id) && same(y))
   }
+  if (r.kind === 'tasks') return l.find(y => (!y.cal || y.cal === r.id) && (y.uid ?? y.id) === x.uid)
   const p = x as Person, linked = Object.keys(old?.items ?? {}).map(id => items.get(id)).find(Boolean)
   return linked ?? l.find(y => y.cal === r.id && y.uid && y.uid === p.uid) ?? l.find(y => !y.cal && ((y as Person).emails.length ? (y as Person).emails.some(e => p.emails.includes(e)) : (y as Person).name === p.name))
 }
@@ -118,7 +125,7 @@ async function give(h: Host, call: Call, r: Remote) {
   const linked = new Set((h.data.links ?? []).filter(l => l.remote === r.id).flatMap(l => Object.keys(l.items)))
   // Upravené výskyty patří do stejného souboru jako jejich opakovaná událost.
   const groups = new Map<string, Item[]>()
-  for (const x of mine().filter(x => !linked.has(x.id))) { const own = x.uid ?? (r.kind === 'events' ? x.id.replace(/^ics:/, '') : x.id); groups.set(own, [...groups.get(own) ?? [], x]) }
+  for (const x of mine().filter(x => !linked.has(x.id))) { const own = x.uid ?? (r.kind === 'people' ? x.id : x.id.replace(/^ics:/, '')); groups.set(own, [...groups.get(own) ?? [], x]) }
   for (const [own, l] of groups) {
     if (off()) return
     const name = /^[\w.@-]{1,120}$/.test(own) ? own : uid(), href = new URL(`${name}.${k.ext}`, r.href.endsWith('/') ? r.href : `${r.href}/`).href

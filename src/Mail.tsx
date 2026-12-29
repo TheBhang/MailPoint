@@ -35,6 +35,8 @@ const quickItems = (ids: string[]): Item[] => {
     } },
   ]
 }
+/** Doplněk, zapíná se v nastavení. */
+const fileItems = (ids: string[]): Item[] => store.opt('mailFiles') && store.live && store.backend?.saveMessage && ids.some(id => store.message(id)?.folder !== 'drafts') ? [{ label: 'Uložit jako soubor .eml', icon: <Download size={14} />, run: () => void store.exportMail(ids.filter(id => store.message(id)?.folder !== 'drafts')) }] : []
 const markItems = (ids: string[]): Item[] => [
   { label: 'Příznak', icon: <Flag size={14} />, run: () => store.toggle(ids, 'flagged') },
   { label: 'Přečtené / nepřečtené', icon: <MailOpen size={14} />, run: () => store.toggle(ids, 'unread') },
@@ -70,7 +72,7 @@ export function Toolbar() {
     <Split icon={<Archive size={i} />} label="Archivovat" hint="E" disabled={none} run={() => s.move(ids, 'archive')} />
     <Split icon={<FolderInput size={i} />} label="Přesunout" hint="M" disabled={none} run={() => s.set({ moving: ids })} />
     <Split icon={<Clock size={i} />} label="Odložit" disabled={none} run={() => setSnooze(true)} items={snoozeItems(ids, () => setSnooze(true))} />
-    <Split icon={<Zap size={i} />} label="Rychlá akce" disabled={none} run={() => quickItems(ids)[1].run()} items={quickItems(ids)} />
+    <Split icon={<Zap size={i} />} label="Rychlá akce" disabled={none} run={() => quickItems(ids)[1].run()} items={[...quickItems(ids), ...fileItems(ids)]} />
     <Split icon={<Trash2 size={i} />} label="Smazat" hint="Del" disabled={none} run={() => s.trash(ids)} />
     {snooze && <SnoozeDialog ids={ids} close={() => setSnooze(false)} />}
   </div>
@@ -88,7 +90,7 @@ function Actions() {
     <button className="icon" title="Odložit" aria-label="Odložit" onClick={() => setSnooze(true)}><Clock size={i} /></button>
     <button className="icon" title="Přesunout do složky" aria-label="Přesunout do složky" onClick={() => s.set({ moving: ids })}><FolderInput size={i} /></button>
     <button className="icon" title="Smazat" aria-label="Smazat" onClick={() => s.trash(ids)}><Trash2 size={i} /></button>
-    <Menu title="Další akce" className="icon" items={[...markItems(ids), { label: 'Připnout / odepnout', icon: <Pin size={14} />, run: () => s.toggle(ids, 'pinned') }, ...quickItems(ids), ...labelItems(ids)]}><MoreHorizontal size={i} /></Menu>
+    <Menu title="Další akce" className="icon" items={[...markItems(ids), { label: 'Připnout / odepnout', icon: <Pin size={14} />, run: () => s.toggle(ids, 'pinned') }, ...quickItems(ids), ...fileItems(ids), ...labelItems(ids)]}><MoreHorizontal size={i} /></Menu>
     {snooze && <SnoozeDialog ids={ids} close={() => setSnooze(false)} />}
   </div>
 }
@@ -237,7 +239,7 @@ export function MessageList() {
     { label: 'Přesunout do složky…', icon: <FolderInput size={14} />, run: () => s.set({ moving: ids }) },
     ...(ids.every(id => s.message(id)?.folder === 'spam') ? [{ label: 'Není to spam', icon: <Inbox size={14} />, run: () => s.move(ids, 'inbox', desk()) }] : [{ label: 'Je to spam', icon: <ShieldX size={14} />, run: () => s.move(ids, 'spam', desk()) }]),
     { label: ids.every(id => s.message(id)?.folder === 'trash') ? 'Trvale smazat…' : 'Smazat', icon: <Trash2 size={14} />, run: () => s.trash(ids, desk()) },
-    ...labelItems(ids),
+    ...fileItems(ids), ...labelItems(ids),
   ]
   const older = !s.ui.search && s.ui.filter === 'all' ? s.olderSources : []
   return <section className="list" aria-label="Seznam zpráv">

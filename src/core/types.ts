@@ -62,9 +62,9 @@ export interface CalendarEvent {
   /** Kolik minut předem upozornit. */
   remind?: number
 }
-export interface Task { id: string; title: string; due?: number; done: boolean; messageId?: string }
+export interface Task { id: string; title: string; due?: number; done: boolean; messageId?: string; uid?: string; cal?: string }
 /** Kalendář nebo adresář na serveru. */
-export interface Remote { id: string; dav: string; href: string; name: string; color?: string; kind: 'events' | 'people'; writable: boolean; on: boolean }
+export interface Remote { id: string; dav: string; href: string; name: string; color?: string; kind: 'events' | 'people' | 'tasks'; writable: boolean; on: boolean }
 /** Co z které položky na serveru vzniklo a jak to při posledním srovnání vypadalo. */
 export interface Link { id: string; remote: string; href: string; etag: string; items: Record<string, string> }
 export interface MailData {

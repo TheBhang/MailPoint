@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, CheckSquare, CircleUser, Download, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Palette, Plus, Search, Settings, Signature, Tag, Terminal, TriangleAlert, Users, X } from 'lucide-react'
+import { CalendarDays, CheckSquare, CircleUser, Download, ListChecks, Mail, Menu as MenuIcon, MoreHorizontal, Palette, Plane, Plus, Search, Settings, Signature, Tag, Terminal, TriangleAlert, Users, X } from 'lucide-react'
 import { Login, Unlock, Welcome } from './Accounts'
 import { Compose } from './Compose'
 import { Contacts, PersonDialog } from './Contacts'
 import { MessageList, MoveDialog, Reader, Sidebar, Toolbar } from './Mail'
 import { Calendar, EventDialog, Tasks } from './Panels'
+import { awayNow } from './core/extra'
 import { quietNow } from './core/options'
 import { Commands, StatusBar } from './Look'
 import { Settings as SettingsWindow } from './Settings'
@@ -86,6 +87,7 @@ export function App() {
         onChange={e => s.set({ search: e.target.value, section: 'mail' })} onKeyDown={e => { if (e.key === 'Escape') { s.set({ search: '' }); e.currentTarget.blur() } }} />
         {ui.search && <button className="icon" aria-label="Vymazat hledání" onClick={() => s.set({ search: '' })}><X size={14} /></button>}</div>
       {(ui.fresh || ui.updating) && <button className="demo" disabled={ui.updating} title="Co je nového a instalace" onClick={() => s.askUpdate()}><Download size={12} /> {ui.updating ? 'Stahuji novou verzi…' : `Nová verze ${ui.fresh!.version}`}</button>}
+      {awayNow(s.away) && <button className="demo" title="Na nové zprávy odpovídá MailPoint. Kliknutím otevřeš nastavení." onClick={() => s.set({ dialog: 'extras' })}><Plane size={12} /> Nepřítomnost zapnutá</button>}
       {ui.problems.length > 0 ? <button className="demo bad" title={ui.problems.join('\n')} onClick={() => s.set({ dialog: 'accounts' })}><TriangleAlert size={12} /> Problém s poštou</button>
         : !s.live && <button className="demo" title="Zprávy jsou smyšlené a nic se neodesílá" onClick={() => s.set(s.backend ? { welcome: 'add', composeId: undefined } : { dialog: 'accounts' })}>Ukázka{s.backend && ' · Přidat účet'}</button>}
     </div>

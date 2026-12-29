@@ -9,9 +9,9 @@ const { MP_DAV: DAV, MP_WEB: WEB } = process.env
 const auth = { authorization: `Basic ${btoa('eva:tajne')}` }
 
 describe.skipIf(!DAV)('Kalendář a kontakty na serveru', () => {
-  let call: <T>(m: string, p?: object) => Promise<T>, cal: Remote, book: Remote
+  let call: <T>(m: string, p?: object) => Promise<T>, cal: Remote, book: Remote, todo: Remote
   const device = () => {
-    const h = { data: { events: [], people: [], links: [] } as unknown as MailData, toasts: [] as string[], asked: [] as string[], answer: true, change: (p: Partial<MailData>) => { h.data = { ...h.data, ...p } }, toast: (t: string) => { h.toasts.push(t) }, confirm: async (_: string, t: string) => { h.asked.push(t); return h.answer } }
+    const h = { data: { events: [], people: [], tasks: [], links: [] } as unknown as MailData, toasts: [] as string[], asked: [] as string[], answer: true, change: (p: Partial<MailData>) => { h.data = { ...h.data, ...p } }, toast: (t: string) => { h.toasts.push(t) }, confirm: async (_: string, t: string) => { h.asked.push(t); return h.answer } }
     return h satisfies Host
   }
   const event = (id: string, p: Partial<CalendarEvent> = {}): CalendarEvent => ({ id, title: id, start: +new Date(2027, 0, 5, 10), end: +new Date(2027, 0, 5, 11), notes: '', color: '#123456', cal: cal.id, ...p })
@@ -25,8 +25,8 @@ describe.skipIf(!DAV)('Kalendář a kontakty na serveru', () => {
     await expect(call('dav.add', { source: { name: 'x', username: 'eva', urls: [DAV] }, password: 'spatne' })).rejects.toThrow('odmítl jméno nebo heslo')
     expect(await call('dav.list')).toEqual([])
     const r = await call<{ id: string; collections: Omit<Remote, 'id' | 'dav' | 'on'>[] }>('dav.add', { source: { name: 'x', username: 'eva', urls: [DAV] }, password: 'tajne' })
-    expect(r.collections.map(c => [c.kind, c.name, c.color, c.writable])).toEqual([['events', 'Práce', '#ff8800', true], ['people', 'Lidé', null, true]])
-    ;[cal, book] = r.collections.map(c => ({ ...c, id: `${r.id}|${c.href}`, dav: r.id, on: true }))
+    expect(r.collections.map(c => [c.kind, c.name, c.color, c.writable])).toEqual([['events', 'Práce', '#ff8800', true], ['people', 'Lidé', null, true], ['tasks', 'Nákupy', null, true], ['tasks', 'Práce', '#ff8800', true]])
+    ;[cal, book, todo] = r.collections.map(c => ({ ...c, id: `${r.id}|${c.href}|${c.kind}`, dav: r.id, on: true }))
   })
 
   it('přenese událost, úpravu i smazání mezi dvěma počítači', async () => {
@@ -78,6 +78,19 @@ describe.skipIf(!DAV)('Kalendář a kontakty na serveru', () => {
     a.answer = true; await syncRemote(a, call, cal); b.answer = false
     await expect(syncRemote(b, call, cal)).rejects.toThrow('potvrzení'); expect(titles(b)).toEqual(all)
     b.answer = true; await syncRemote(b, call, cal); expect(titles(b)).toEqual([])
+  })
+  it('úkoly: přenese splnění, termín i smazání a nechá cizí údaje', async () => {
+    const href = `${todo.href}cizi.ics`, ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Jiny//CS', 'BEGIN:VTODO', 'UID:cizi-ukol', 'DTSTAMP:20270101T000000Z', 'SUMMARY:Koupit mléko', 'DUE;VALUE=DATE:20270203', 'PRIORITY:1', 'DESCRIPTION:Polotučné', 'END:VTODO', 'END:VCALENDAR', ''].join('\r\n')
+    expect((await fetch(href, { method: 'PUT', headers: { ...auth, 'content-type': 'text/calendar' }, body: ics })).status).toBe(201)
+    const a = device(), b = device(), names = (h: Host) => h.data.tasks.map(t => `${t.title}${t.done ? ' x' : ''}`).sort()
+    a.change({ tasks: [{ id: 'muj', title: 'Zavolat', done: false, due: +new Date(2027, 1, 1, 9), messageId: 'z', cal: todo.id }, { id: 'jen', title: 'Jen tady', done: false }] })
+    await syncRemote(a, call, todo); await syncRemote(b, call, todo)
+    expect(names(a)).toEqual(['Jen tady', 'Koupit mléko', 'Zavolat']); expect(names(b)).toEqual(['Koupit mléko', 'Zavolat'])
+    b.change({ tasks: b.data.tasks.map(t => ({ ...t, done: true })) }); await syncRemote(b, call, todo); await syncRemote(a, call, todo)
+    expect(names(a)).toEqual(['Jen tady', 'Koupit mléko x', 'Zavolat x']); expect(a.data.tasks.find(t => t.title === 'Zavolat')!.messageId).toBe('z')
+    const now = await raw(href); for (const x of ['STATUS:COMPLETED', 'PRIORITY:1', 'DESCRIPTION:Polotučné', 'DUE;VALUE=DATE:20270203']) expect(now).toContain(x)
+    a.change({ tasks: a.data.tasks.filter(t => t.title !== 'Zavolat') }); await syncRemote(a, call, todo); await syncRemote(b, call, todo); expect(names(b)).toEqual(['Koupit mléko x'])
+    const links = JSON.stringify(a.data.links); await syncRemote(a, call, todo); expect(JSON.stringify(a.data.links)).toBe(links)
   })
   it('kontakty: spojí stejného člověka a nechá fotku', async () => {
     const card = ['BEGIN:VCARD', 'VERSION:3.0', 'UID:petr-1', 'FN:Petr Malý', 'N:Malý;Petr;;;', 'EMAIL;TYPE=HOME:petr@x.example', 'item1.EMAIL:prace@x.example', 'item1.X-ABLABEL:Kancelář', 'TEL;TYPE=CELL:+420 111', 'PHOTO;ENCODING=b;TYPE=JPEG:AAAA', 'BDAY:1980-01-01', 'END:VCARD', ''].join('\r\n'), href = `${book.href}petr.vcf`

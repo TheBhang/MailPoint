@@ -1,4 +1,4 @@
-import type { CalendarEvent, Guest } from './types'
+import type { CalendarEvent, Guest, Task } from './types'
 import { uid } from './types'
 
 const DAY = 86_400_000
@@ -235,6 +235,41 @@ export function patchIcs(raw: string, events: CalendarEvent[]): string {
   const fresh = events.filter(e => !done.has(e)).flatMap(e => full(e, events)), end = out.findIndex(l => /^END:VCALENDAR/i.test(l))
   out.splice(end < 0 ? out.length : end, 0, ...fresh)
   if (z && !has && out.some(l => l.includes(`;TZID=${z.id}:`))) out.splice(out.findIndex(l => /^BEGIN:V(EVENT|TIMEZONE)/i.test(l)), 0, ...z.lines)
+  return fold(out)
+}
+
+// Úkoly (VTODO)
+export const taskKey = (t: Task) => JSON.stringify([t.title, t.due ?? 0, t.done])
+/** Opakované úkoly se vynechají, jejich splnění by se na server nezapsalo správně. */
+function readTask(b: Block): Task | undefined {
+  const id = get(b, 'UID')?.value.trim(), due = get(b, 'DUE'), status = get(b, 'STATUS')?.value.trim().toUpperCase()
+  if (!id || get(b, 'RRULE') || get(b, 'RDATE') || get(b, 'RECURRENCE-ID') || status === 'CANCELLED') return
+  let at = when(due)
+  // Termín bez hodiny platí do konce dne.
+  if (at !== undefined && /^\d{8}$/.test(due!.value.trim())) { const d = new Date(at); at = +new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59) }
+  return { id: `ics:${id}`, uid: id, title: clean(get(b, 'SUMMARY')?.value).trim() || '(bez názvu)', done: status === 'COMPLETED' || !status && !!get(b, 'COMPLETED'), ...(at !== undefined && { due: at }) }
+}
+export const parseTasks = (text: string) => all(blocks(text), 'VTODO').map(readTask).filter((t): t is Task => !!t)
+const taskState = (t: Task) => t.done ? ['STATUS:COMPLETED', `COMPLETED:${utc(Date.now())}`, 'PERCENT-COMPLETE:100'] : ['STATUS:NEEDS-ACTION']
+export const toTask = (l: Task[]) => fold(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MailPoint//CS', ...l.flatMap(t => ['BEGIN:VTODO', `UID:${esc(t.uid ?? t.id.replace(/^ics:/, ''))}`, `DTSTAMP:${utc(Date.now())}`, `SUMMARY:${esc(t.title)}`, ...(t.due ? [`DUE:${utc(t.due)}`] : []), ...taskState(t), 'END:VTODO']), 'END:VCALENDAR'])
+/** Přepíše jen název, termín a splnění; poznámky, priorita a podúkoly zůstanou. */
+export function patchTask(raw: string, l: Task[]): string {
+  const out: string[] = [], lines = unfold(raw)
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^BEGIN:VTODO\s*$/i.test(lines[i])) { out.push(lines[i]); continue }
+    let j = i; while (j < lines.length && !/^END:VTODO\s*$/i.test(lines[j])) j++
+    const block = lines.slice(i, j + 1), b = all(blocks(block.join('\r\n')), 'VTODO')[0], old = readTask(b), t = old && l.find(x => (x.uid ?? x.id.replace(/^ics:/, '')) === old.uid); i = j
+    if (!old || t && taskKey(t) === taskKey(old)) { out.push(...block); continue }
+    if (!t) continue
+    const drop = new Set(['DTSTAMP', 'LAST-MODIFIED', 'SEQUENCE']), add = [`DTSTAMP:${utc(Date.now())}`, `LAST-MODIFIED:${utc(Date.now())}`, `SEQUENCE:${Number(get(b, 'SEQUENCE')?.value ?? 0) + 1}`]
+    if (t.title !== old.title) { drop.add('SUMMARY'); add.push(`SUMMARY:${esc(t.title)}`) }
+    // Začátek musí být stejného druhu jako termín a před ním.
+    if (t.due !== old.due) { for (const n of ['DUE', 'DURATION', 'DTSTART']) drop.add(n); if (t.due) add.push(`DUE:${utc(t.due)}`) }
+    if (t.done !== old.done) { for (const n of ['STATUS', 'COMPLETED', 'PERCENT-COMPLETE']) drop.add(n); add.push(...taskState(t)) }
+    let depth = 0
+    for (const line of block.slice(1, -1)) { const p = prop(line); if (p?.name === 'BEGIN') depth++; if (depth || !drop.has(p?.name ?? '')) add.push(line); if (p?.name === 'END') depth-- }
+    out.push('BEGIN:VTODO', ...add, 'END:VTODO')
+  }
   return fold(out)
 }
 

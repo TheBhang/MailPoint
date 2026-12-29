@@ -14,7 +14,9 @@ export const OPTIONS = {
   // Kalendář
   calendarView: 'month' as 'month' | 'week' | 'day', sunday: false, eventMinutes: 60, eventRemind: 15 as number, eventColor: '#2bb3a3',
   // Kam na server se ukládají nové položky; prázdné je první možnost, 'local' jen tento počítač.
-  newCalendar: '', newBook: '',
+  newCalendar: '', newBook: '', newTasks: '',
+  // Doplňky, bez zapnutí se nikde neukazují
+  mailFiles: false, davTasks: false,
 }
 export type Options = typeof OPTIONS
 export interface Option { id: string; value: unknown }

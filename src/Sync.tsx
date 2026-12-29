@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CalendarDays, Plus, RefreshCw, Users } from 'lucide-react'
+import { CalendarDays, CheckSquare, Plus, RefreshCw, Users } from 'lucide-react'
 import { fmtDateTime } from './core/store'
 import type { Remote } from './core/types'
 import { Devices } from './Devices'
@@ -41,9 +41,9 @@ export function SyncPage() {
   const s = useStore(), [list, setList] = useState<Source[]>(), [adding, setAdding] = useState(false), [leaving, setLeaving] = useState<Source>()
   const load = () => { if (s.live) s.backend!.call<Source[]>('dav.list').then(setList, () => setList([])); else setList([]) }
   useEffect(load, [s.live])
-  const remotes = s.data.remotes ?? [], icon = (r: Remote) => r.kind === 'events' ? <CalendarDays size={15} /> : <Users size={15} />
-  const loose = (k: Remote['kind']) => (k === 'events' ? s.data.events : s.data.people ?? []).filter(x => !x.cal).length
-  const pick = (k: Remote['kind'], label: string, opt: 'newCalendar' | 'newBook') => s.places(k).length > 0 && <label className="set"><span>{label}</span><select value={s.home(k) ?? 'local'} onChange={e => s.setOpt(opt, e.target.value)}>{s.places(k).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}<option value="local">Jen v tomto počítači</option></select></label>
+  const remotes = s.data.remotes ?? [], icon = (r: Remote) => r.kind === 'events' ? <CalendarDays size={15} /> : r.kind === 'tasks' ? <CheckSquare size={15} /> : <Users size={15} />
+  const loose = (k: Remote['kind']) => (k === 'events' ? s.data.events : k === 'tasks' ? s.data.tasks : s.data.people ?? []).filter(x => !x.cal).length
+  const pick = (k: Remote['kind'], label: string, opt: 'newCalendar' | 'newBook' | 'newTasks') => s.places(k).length > 0 && <label className="set"><span>{label}</span><select value={s.home(k) ?? 'local'} onChange={e => s.setOpt(opt, e.target.value)}>{s.places(k).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}<option value="local">Jen v tomto počítači</option></select></label>
   const up = (k: Remote['kind'], what: string) => { const to = s.home(k), n = loose(k), r = remotes.find(x => x.id === to); return r && n > 0 && <div className="set"><span>{what} jen v tomto počítači: {n}<small>Můžeš je přesunout do „{r.name}“.</small></span><button className="btn" onClick={() => s.set({ ask: { title: `Přesunout do „${r.name}“?`, text: `Nahraje se položek: ${n}. Uvidíš je pak i v ostatních zařízeních.`, label: 'Přesunout', run: () => s.upload(k, to!) } })}>Přesunout…</button></div> }
   const leave = (keep: boolean) => { const x = leaving!; setLeaving(undefined); void s.removeDav(x.id, keep).then(load, e => s.toast(say(e))) }
   return <>
@@ -54,11 +54,11 @@ export function SyncPage() {
     {list?.map(x => <section className="davs" key={x.id}><div className="line"><h3 className="grow">{x.name}<small className="dim"> {x.username}</small></h3><button className="btn small" onClick={() => setLeaving(x)}>Odpojit…</button></div>
       {remotes.filter(r => r.dav === x.id).map(r => <label className="set" key={r.id}><span className="rname">{icon(r)}<i style={{ background: r.color ?? 'transparent' }} />{r.name}{!r.writable && <small>Jen pro čtení</small>}</span><input type="checkbox" role="switch" className="switch" checked={r.on} onChange={e => s.toggleRemote(r.id, e.target.checked)} /></label>)}</section>)}
     {s.ui.davProblems?.map(p => <p className="error" key={p}>{p}</p>)}
-    {!!list?.length && <>{pick('events', 'Nové události ukládat do', 'newCalendar')}{pick('people', 'Nové kontakty ukládat do', 'newBook')}{up('events', 'Události')}{up('people', 'Kontakty')}</>}
+    {!!list?.length && <>{pick('events', 'Nové události ukládat do', 'newCalendar')}{pick('people', 'Nové kontakty ukládat do', 'newBook')}{pick('tasks', 'Nové úkoly ukládat do', 'newTasks')}{up('events', 'Události')}{up('people', 'Kontakty')}{up('tasks', 'Úkoly')}</>}
     <footer>{!!list?.length && <><span className="dim grow">{s.ui.davSyncing ? 'Srovnávám…' : s.ui.davAt ? `Naposledy ${fmtDateTime(s.ui.davAt)}` : ''}</span><button className="btn" disabled={s.ui.davSyncing} onClick={() => void s.syncDav()}><RefreshCw size={14} />Srovnat teď</button></>}
       <button className={`btn${list?.length ? '' : ' primary'}`} disabled={!s.live} onClick={() => setAdding(true)}><Plus size={14} />Připojit</button></footer>
     {adding && <Add close={() => setAdding(false)} done={() => { setAdding(false); load() }} />}
-    {leaving && <Modal title={`Odpojit ${leaving.name}?`} close={() => setLeaving(undefined)}><p>Na serveru se nic nesmaže. Co s událostmi a kontakty v MailPointu?</p>
+    {leaving && <Modal title={`Odpojit ${leaving.name}?`} close={() => setLeaving(undefined)}><p>Na serveru se nic nesmaže. Co s událostmi, kontakty a úkoly v MailPointu?</p>
       <footer><button className="btn" onClick={() => setLeaving(undefined)}>Zrušit</button><button className="btn danger" onClick={() => leave(false)}>Odebrat</button><button className="btn primary" data-focus onClick={() => leave(true)}>Nechat tady</button></footer></Modal>}
   </>
 }

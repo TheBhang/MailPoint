@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Settings as Gear, SpellCheck, Signature as Sign, Tag, Trash2, Upload, X, RefreshCw } from 'lucide-react'
+import { Archive, Bell, BookOpen, CalendarDays, CircleUser, Download, FileText, Info, Keyboard, ListChecks, Palette, PenLine, Plus, Puzzle, Settings as Gear, SpellCheck, Signature as Sign, Tag, Trash2, Upload, X, RefreshCw } from 'lucide-react'
 import { Accounts } from './Accounts'
 import { Editor } from './Compose'
 import { FONTS, OPTIONS, type Options } from './core/options'
 import type { Dialog } from './core/store'
 import { SyncPage } from './Sync'
+import { Extras } from './Extras'
 import { uid } from './core/types'
 import { LookPage } from './Look'
 import { Labels, Rules } from './Panels'
@@ -16,10 +17,10 @@ type Page = Exclude<Dialog, 'commands'>
 export const PAGES: [Page, string, typeof Gear, string?][] = [
   ['settings', 'Obecné', Gear], ['look', 'Motiv a barvy', Palette], ['accounts', 'Účty', CircleUser],
   ['read', 'Seznam a čtení', BookOpen, 'Pošta'], ['write', 'Psaní a odesílání', PenLine], ['signatures', 'Podpisy', Sign], ['templates', 'Šablony', FileText], ['words', 'Úpravy textu', SpellCheck], ['rules', 'Pravidla', ListChecks], ['labels', 'Štítky', Tag],
-  ['notify', 'Oznámení', Bell, 'Ostatní'], ['calendar', 'Kalendář', CalendarDays], ['sync', 'Synchronizace', RefreshCw], ['keys', 'Klávesové zkratky', Keyboard], ['backup', 'Záloha nastavení', Archive], ['about', 'O aplikaci', Info],
+  ['notify', 'Oznámení', Bell, 'Ostatní'], ['calendar', 'Kalendář', CalendarDays], ['sync', 'Synchronizace', RefreshCw], ['keys', 'Klávesové zkratky', Keyboard], ['backup', 'Záloha nastavení', Archive], ['extras', 'Doplňky', Puzzle], ['about', 'O aplikaci', Info],
 ]
 
-function Row({ name, note, children }: { name: string; note?: string; children: ReactNode }) {
+export function Row({ name, note, children }: { name: string; note?: string; children: ReactNode }) {
   return <label className="set"><span>{name}{note && <small>{note}</small>}</span>{children}</label>
 }
 type Keys<T> = { [K in keyof Options]: Options[K] extends T ? K : never }[keyof Options]
@@ -180,7 +181,7 @@ function About() {
       <footer>{s.ui.fresh ? <button className="btn primary" disabled={s.ui.updating} onClick={() => s.askUpdate()}>{s.ui.updating ? 'Stahuji…' : `Nainstalovat ${s.ui.fresh.version}`}</button> : <button className="btn" onClick={() => void s.checkUpdate(true)}>Zkontrolovat verzi</button>}</footer></>}
     <p className="dim">MailPoint je svobodný software s licencí GNU GPL 3 nebo novější, zdrojový kód je na <a href="https://github.com/TheBhang/MailPoint" target="_blank" rel="noreferrer">GitHubu</a>. Český slovník pro Hunspell: Petr Kolář, Miroslav Pošta a další, licence GNU GPL.</p></>
 }
-const BODY: Record<Page, () => ReactNode> = { settings: General, look: LookPage, accounts: Accounts, read: Reading, write: Writing, signatures: Signatures, templates: Templates, words: Words, rules: Rules, labels: Labels, notify: Notices, calendar: CalendarPage, sync: SyncPage, keys: KeysPage, backup: Backup, about: About }
+const BODY: Record<Page, () => ReactNode> = { settings: General, look: LookPage, accounts: Accounts, read: Reading, write: Writing, signatures: Signatures, templates: Templates, words: Words, rules: Rules, labels: Labels, notify: Notices, calendar: CalendarPage, sync: SyncPage, keys: KeysPage, backup: Backup, extras: Extras, about: About }
 
 export function Settings({ page }: { page: Page }) {
   const s = useStore(), Body = BODY[page], close = () => s.set({ dialog: undefined }), name = PAGES.find(p => p[0] === page)![1]

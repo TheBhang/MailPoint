@@ -141,13 +141,15 @@ impl Dav {
             let (at, _, items) = match self.xml("PROPFIND", &h, "1", list.into()).await { Ok(x) => x, Err(e) => { failed = Some(e); continue } };
             for i in items {
                 let kind = if i.types.iter().any(|t| t == "calendar") { "events" } else if i.types.iter().any(|t| t == "addressbook") { "people" } else { continue };
-                if kind == "events" && !i.comps.is_empty() && !i.comps.iter().any(|c| c.eq_ignore_ascii_case("VEVENT")) { continue }
+                let holds = |c: &str| i.comps.is_empty() || i.comps.iter().any(|x| x.eq_ignore_ascii_case(c));
+                // Jeden kalendář může nést události i úkoly, v MailPointu jsou to dvě položky.
+                let kinds: &[&str] = match kind { "events" if holds("VEVENT") && holds("VTODO") => &["events", "tasks"], "events" if holds("VEVENT") => &["events"], "events" if holds("VTODO") => &["tasks"], "events" => &[], _ => &["people"] };
                 let url = at.join(&i.href)?;
                 if self.allowed(&url).is_err() { continue }
                 let last = plain(url.path().trim_end_matches('/').rsplit('/').next().unwrap_or(""));
                 let color = Some(i.color.get(..7).unwrap_or("")).filter(|c| c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()));
-                found.insert(url.to_string(), json!({ "href": url.as_str(), "kind": kind, "name": if i.name.is_empty() { last } else { i.name }, "color": color,
-                    "writable": i.rights.is_none_or(|r| r.iter().any(|x| matches!(x.as_str(), "all" | "write" | "write-content" | "bind"))) }));
+                let (name, writable) = (if i.name.is_empty() { last } else { i.name }, i.rights.is_none_or(|r| r.iter().any(|x| matches!(x.as_str(), "all" | "write" | "write-content" | "bind"))));
+                for kind in kinds { found.insert(format!("{url} {kind}"), json!({ "href": url.as_str(), "kind": kind, "name": name, "color": color, "writable": writable })); }
             }
         }
         if found.is_empty() { return Err(failed.unwrap_or_else(|| anyhow!("Na serveru není žádný kalendář ani adresář"))) }

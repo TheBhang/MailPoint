@@ -183,10 +183,10 @@ export function Tasks() {
       <input aria-label="Nový úkol" placeholder="Nový úkol" value={title} onChange={e => setTitle(e.target.value)} /><input aria-label="Termín" type="datetime-local" value={due} onChange={e => setDue(e.target.value)} />
       <button className="btn primary" disabled={!title.trim()}><Plus size={14} />Přidat</button></form>
     <ul className="tasks">{list.map(t => <li key={t.id} className={t.done ? 'done' : ''}>
-      <label><input type="checkbox" checked={t.done} onChange={() => s.change({ tasks: s.data.tasks.map(x => x.id === t.id ? { ...x, done: !x.done } : x) })} /><span>{t.title}</span></label>
+      <label><input type="checkbox" checked={t.done} disabled={s.readOnly(t)} onChange={() => s.setTask(t.id, { done: !t.done })} /><span>{t.title}</span></label>
       {t.due && <time className={!t.done && t.due < Date.now() ? 'late' : ''}>{fmtDateTime(t.due)}</time>}
       {t.messageId && <button className="icon" aria-label="Otevřít zprávu" title="Otevřít zprávu" onClick={() => s.open(t.messageId!)}><MailOpen size={16} /></button>}
-      <button className="icon" aria-label={`Smazat úkol ${t.title}`} onClick={() => s.change({ tasks: s.data.tasks.filter(x => x.id !== t.id) })}><Trash2 size={16} /></button></li>)}</ul>
+      <button className="icon" disabled={s.readOnly(t)} aria-label={`Smazat úkol ${t.title}`} onClick={() => s.removeTask(t.id)}><Trash2 size={16} /></button></li>)}</ul>
     {!list.length && <p className="empty">Žádné úkoly.</p>}</section>
 }
 

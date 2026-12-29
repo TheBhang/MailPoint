@@ -1,5 +1,6 @@
 //! Poštovní motor MailPointu. Rozhraní je jediná metoda `call`.
 mod dav;
+mod extra;
 mod imap;
 mod share;
 mod oauth;
@@ -63,6 +64,8 @@ struct Outgoing {
     #[serde(default)] files: Vec<OutFile>, reply_to: Option<String>, forward_of: Option<String>,
     /// Odpověď na pozvánku (iTIP).
     #[serde(default)] calendar: Option<String>,
+    /// Automatická odpověď; označí se, aby na ni jiný robot neodpovídal.
+    #[serde(default)] auto: bool,
 }
 #[derive(Deserialize)]
 struct OutFile { name: String, data: String }
@@ -148,6 +151,9 @@ impl Engine {
             "mail.purge" => self.purge(ids()?).await,
             "mail.send" => self.send(serde_json::from_value(p)?).await,
             "mail.unsubscribe" => Ok(self.unsubscribe_info(&text("id")?).await?.map_or(Value::Null, |u| json!({ "kind": u.kind(), "target": u.target(), "url": u.url() }))),
+            "mail.export" => { let (name, data) = self.export(&text("id")?).await?; Ok(json!({ "name": name, "data": B64.encode(data) })) }
+            "mail.import" => self.import(&text("account")?, &text("folder")?, serde_json::from_value(p["messages"].clone())?).await,
+            "mail.away" => self.away(&text("id")?, &text("subject")?, &text("text")?).await,
             "mail.unsubscribeNow" => self.unsubscribe(&text("id")?).await,
             "mail.attachment" => {
                 let index = p["index"].as_u64().context("Chybí příloha")? as usize;
@@ -594,15 +600,7 @@ impl Engine {
         let head = match saved {
             Some(h) => h,
             None => {
-                let a = self.account(&self.account_of(id)?)?;
-                let slot = self.slot(&a.id);
-                let mut slot = slot.lock().await;
-                let row = self.located(&a, &mut slot, &[id.to_string()]).await?.remove(0);
-                let mut s = self.session(&a, &mut slot).await?;
-                self.open_folder(&mut s, &a, &row.role, false).await?;
-                let got: Vec<_> = s.uid_fetch(row.uid.unwrap_or(0).to_string(), "(UID BODY.PEEK[HEADER])").await?.try_collect().await?;
-                let raw = got.iter().find_map(|m| m.header()).context("Zpráva už na serveru není")?.to_vec();
-                *slot = Some((s, Instant::now()));
+                let raw = self.head(id).await?;
                 let h = unsub_head(&MessageParser::default().parse(&raw).unwrap_or_default());
                 self.db.lock().unwrap().execute("UPDATE messages SET unsub=? WHERE id=?", params![h, id])?;
                 h
@@ -734,6 +732,10 @@ impl Engine {
         for x in split(&o.to) { b = b.to(parse(x)?); }
         for x in split(&o.cc) { b = b.cc(parse(x)?); }
         for x in split(&o.bcc) { b = b.bcc(parse(x)?); }
+        if o.auto {
+            let h = |k: &'static str, v: &str| lettre::message::header::HeaderValue::new(lettre::message::header::HeaderName::new_from_ascii_str(k), v.into());
+            b = b.raw_header(h("Auto-Submitted", "auto-replied")).raw_header(h("X-Auto-Response-Suppress", "All")).raw_header(h("Precedence", "bulk"));
+        }
         let mut thread = mine.clone();
         if let Some(id) = &o.reply_to {
             let found: Option<(String, String)> = self.db.lock().unwrap().query_row("SELECT message_id, refs FROM messages WHERE id=?", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;

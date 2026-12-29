@@ -7,6 +7,8 @@ export interface Backend {
   call<T = unknown>(method: string, params?: object): Promise<T>
   /** Vrátí název souboru a případně cestu, kterou jde ukázat ve složce. */
   saveAttachment(id: string, index: number): Promise<{ name: string; path?: string }>
+  /** Uloží celou zprávu jako soubor .eml. */
+  saveMessage?(id: string): Promise<{ name: string; path?: string }>
   /** Server hlásí změnu v doručené poště. */
   onChange?(f: () => void): void
   /** Kliknutí na emailovou adresu v systému nebo ve zprávě. */
@@ -37,6 +39,7 @@ export const appBackend: Backend = {
   kind: 'app',
   call: (method, params = {}) => invoke('call', { method, params }),
   saveAttachment: (id, index) => invoke('save_attachment', { id, index }),
+  saveMessage: id => invoke('save_message', { id }),
   saveText: (name, text) => invoke('save_text', { name, text }),
   zoom: percent => void invoke('zoom', { percent }).catch(() => {}),
   onChange: f => void listen('mail-changed', f),
@@ -66,17 +69,20 @@ async function post(path: string, body: object) {
   if (v.error) throw new Error(v.error)
   return v
 }
+function saveFile(f: { name: string; data: string }) {
+  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data), c => c.charCodeAt(0))], { type: 'application/octet-stream' }))
+  const a = document.createElement('a'); a.href = url; a.download = f.name; a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  return { name: f.name }
+}
 /** Jen pro vývoj a zkoušení rozhraní v prohlížeči proti testovací poště. */
 export const webBackend: Backend & { login(password: string): Promise<void> } = {
   kind: 'web',
   call: async (method, params = {}) => (await post('/api/call', { method, params })).result,
   saveAttachment: async (id, index) => {
-    const f = (await post('/api/call', { method: 'mail.attachment', params: { id, index } })).result as { name: string; data: string }
-    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data), c => c.charCodeAt(0))], { type: 'application/octet-stream' }))
-    const a = document.createElement('a'); a.href = url; a.download = f.name; a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
-    return { name: f.name }
+    return saveFile((await post('/api/call', { method: 'mail.attachment', params: { id, index } })).result)
   },
+  saveMessage: async id => saveFile((await post('/api/call', { method: 'mail.export', params: { id } })).result),
   print: () => window.print(),
   login: password => post('/api/login', { password }),
 }

@@ -19,7 +19,7 @@ type Any = Record<string, unknown> & { id: string }
 
 const LISTS = ['labels', 'rules', 'events', 'tasks', 'signatures', 'templates', 'options', 'people'] as const
 /** Volby, které dávají smysl jen na jednom počítači. */
-const LOCAL = new Set(['zoom', 'background', 'newCalendar', 'newBook', 'calendarView'])
+const LOCAL = new Set(['zoom', 'background', 'newCalendar', 'newBook', 'newTasks', 'davTasks', 'away', 'calendarView'])
 const YEAR = 400 * 86_400_000
 /** Zápis nezávislý na pořadí klíčů. */
 export const canon = (x: unknown): string => Array.isArray(x) ? `[${x.map(canon).join()}]` : x && typeof x === 'object'
@@ -51,7 +51,7 @@ const mapOption = (id: string, account: (x: string) => string) => id.replace(/^(
 
 /** Místní položka tak, jak ji uvidí ostatní počítače. Undefined znamená, že se nesdílí. */
 function out(kind: string, x: Any, n: Names, doc: Cloud): [string, unknown] | undefined {
-  if (kind === 'events' || kind === 'people') { if (x.cal) return }
+  if (kind === 'events' || kind === 'people' || kind === 'tasks') { if (x.cal) return }
   const v: Any = { ...x }
   if (kind === 'options') {
     if (LOCAL.has(x.id)) return
@@ -183,7 +183,7 @@ function meet(d: Data, doc: Cloud): Partial<Data> {
     labels: d.labels.filter(l => !swap.has(l.id)),
     rules: fresh<Rule>('rules', d.rules.map(r => ({ ...r, labelId: r.labelId && label(r.labelId) })), r => canon({ ...r, id: 0, enabled: 0 })) ?? [],
     events: d.events.filter(e => e.cal).concat(fresh<CalendarEvent>('events', d.events.filter(e => !e.cal), e => canon([e.title, e.start, e.end, e.at])) ?? []),
-    tasks: fresh<Task>('tasks', d.tasks, t => canon([t.title, t.due, t.done])) ?? [],
+    tasks: d.tasks.filter(t => t.cal).concat(fresh<Task>('tasks', d.tasks.filter(t => !t.cal), t => canon([t.title, t.due, t.done])) ?? []),
     signatures: fresh('signatures', d.signatures, x => canon([x.name, x.html])), templates: fresh('templates', d.templates, x => canon([x.title, x.text])),
     ...(d.options && { options: d.options.map(o => o.id.startsWith('sign:') ? { ...o, value: swap.get(String(o.value)) ?? o.value } : o) }),
     ...(d.people && { people: [...people!, ...merged.filter(p => before.get(p.id) !== canon(p))] }),

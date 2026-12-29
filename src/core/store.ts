@@ -4,11 +4,12 @@ import { merge, type Doc } from './merge'
 import { apply, collect, emptyShare, first, join, prune, type Cloud, type Share } from './share'
 import { occurrences, parseIcs, inviteIcs, parseInvite, replyIcs, restart, type Answer, type Invite } from './calendar'
 import { bare, mergePeople } from './contacts'
+import { AWAY, awayFits, base64, batches, splitMail, type Away } from './extra'
 import { syncRemote, type Host as DavHost } from './dav'
 import { fillTemplate, TEMPLATES } from './assistant'
 import { htmlToText, signatureHtml, textToHtml } from './html'
 import { FONTS, OPTIONS, type Options } from './options'
-import type { Account, CalendarEvent, Contact, Filter, Guest, Folder, FolderInfo, MailData, Message, OutFile, Person, Remote, Role, Rule, RuleField, Signature, Template, View, Watch } from './types'
+import type { Account, CalendarEvent, Contact, Filter, Guest, Folder, FolderInfo, MailData, Message, OutFile, Person, Remote, Role, Rule, RuleField, Signature, Task, Template, View, Watch } from './types'
 import { FOLDERS, uid } from './types'
 
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -41,7 +42,7 @@ export const validRecipients = (s: string) => {
 export const recipientsOk = (m: Message) => { const all = [m.to, m.cc, m.bcc ?? ''].filter(x => x.trim()); return all.length > 0 && all.every(validRecipients) }
 
 /** Vše kromě seznamu příkazů jsou stránky nastavení. */
-export type Dialog = 'commands' | 'settings' | 'look' | 'accounts' | 'signatures' | 'templates' | 'words' | 'read' | 'write' | 'notify' | 'calendar' | 'sync' | 'rules' | 'labels' | 'keys' | 'backup' | 'about'
+export type Dialog = 'commands' | 'settings' | 'look' | 'accounts' | 'signatures' | 'templates' | 'words' | 'read' | 'write' | 'notify' | 'calendar' | 'sync' | 'rules' | 'labels' | 'keys' | 'backup' | 'extras' | 'about'
 export interface UI {
   section: 'mail' | 'calendar' | 'tasks' | 'contacts'
   view: View; selection: string[]; search: string; filter: Filter
@@ -401,7 +402,7 @@ export class Store {
       if (r.newIds.length && this.live) {
         const fresh = new Set(r.newIds)
         this.change({ messages: this.data.messages.map(m => fresh.has(m.id) ? this.applyRules(m) : m) })
-        void this.syncShare()
+        void this.syncShare(); void this.awayReply(r.newIds)
         const inbox = this.data.messages.filter(m => fresh.has(m.id) && m.folder === 'inbox' && m.unread)
         if (inbox.length) this.announce?.(inbox)
         if (this.data.events.some(e => e.guests)) for (const m of inbox) void this.inviteText(m).then(t => { const i = t && parseInvite(t); if (i) this.guestAnswered(m, i) }, () => {})
@@ -730,7 +731,7 @@ export class Store {
   /** Kalendář nebo adresář, do kterého jde zapisovat. */
   places(kind: Remote['kind']) { return (this.data.remotes ?? []).filter(r => r.kind === kind && r.on && r.writable) }
   /** Kam uložit novou položku; prázdné znamená jen do tohoto počítače. */
-  home(kind: Remote['kind']): string | undefined { const id = this.opt(kind === 'events' ? 'newCalendar' : 'newBook'), l = this.places(kind); return id === 'local' ? undefined : (l.find(r => r.id === id) ?? l[0])?.id }
+  home(kind: Remote['kind']): string | undefined { const id = this.opt(({ events: 'newCalendar', people: 'newBook', tasks: 'newTasks' } as const)[kind]), l = this.places(kind); return id === 'local' ? undefined : (l.find(r => r.id === id) ?? l[0])?.id }
   readOnly(x: { cal?: string }) { const r = x.cal && this.data.remotes?.find(r => r.id === x.cal); return !!r && !r.writable }
   private davTimer?: ReturnType<typeof setTimeout>
   private davBusy = false
@@ -820,14 +821,29 @@ export class Store {
   /** Připojí server a zapne všechno, co na něm je. */
   async addDav(source: { name: string; username: string; urls: string[]; account?: string }, password?: string) {
     const r = await this.backend!.call<{ id: string; collections: Omit<Remote, 'id' | 'dav' | 'on'>[] }>('dav.add', { source, password })
-    this.change({ remotes: [...this.data.remotes ?? [], ...r.collections.map(c => ({ id: `${r.id}|${c.href}`, dav: r.id, href: c.href, name: c.name, color: c.color || undefined, kind: c.kind, writable: c.writable, on: true }))] })
+    const l = r.collections.filter(c => c.kind !== 'tasks' || this.opt('davTasks'))
+    this.change({ remotes: [...this.data.remotes ?? [], ...l.map(c => this.remote(r.id, c))] })
     void this.syncDav()
-    return r.collections.length
+    return l.length
+  }
+  private remote(dav: string, c: Omit<Remote, 'id' | 'dav' | 'on'>): Remote { return { id: `${dav}|${c.href}${c.kind === 'tasks' ? '|tasks' : ''}`, dav, href: c.href, name: c.name, color: c.color || undefined, kind: c.kind, writable: c.writable, on: true } }
+  /** Zapne srovnávání úkolů na připojených serverech; vypnutí nechá úkoly v počítači. */
+  async setDavTasks(on: boolean) {
+    if (!on) {
+      this.dropRemotes((this.data.remotes ?? []).filter(r => r.kind === 'tasks').map(r => r.id), true)
+      this.change({ remotes: this.data.remotes?.filter(r => r.kind !== 'tasks') }); this.setOpt('davTasks', false)
+      return 0
+    }
+    const found: Remote[] = []
+    for (const { id } of await this.backend!.call<{ id: string }[]>('dav.list')) found.push(...(await this.backend!.call<Omit<Remote, 'id' | 'dav' | 'on'>[]>('dav.collections', { id })).filter(c => c.kind === 'tasks').map(c => this.remote(id, c)))
+    this.setOpt('davTasks', true)
+    this.change({ remotes: [...(this.data.remotes ?? []).filter(r => r.kind !== 'tasks'), ...found] }); void this.syncDav()
+    return found.length
   }
   /** Přestane srovnávat; na serveru nic nemaže. Položky buď zůstanou jen tady, nebo z MailPointu zmizí. */
   dropRemotes(ids: string[], keep: boolean) {
     const gone = new Set(ids), rest = <T extends { cal?: string }>(l: T[] = []) => keep ? l.map(x => x.cal && gone.has(x.cal) ? { ...x, cal: undefined } : x) : l.filter(x => !x.cal || !gone.has(x.cal))
-    this.change({ events: rest(this.data.events), people: rest(this.data.people), links: this.data.links?.filter(l => !gone.has(l.remote)) })
+    this.change({ events: rest(this.data.events), people: rest(this.data.people), tasks: rest(this.data.tasks), links: this.data.links?.filter(l => !gone.has(l.remote)) })
   }
   toggleRemote(id: string, on: boolean) { if (!on) this.dropRemotes([id], false); this.change({ remotes: this.data.remotes?.map(r => r.id === id ? { ...r, on } : r) }); if (on) void this.syncDav() }
   async removeDav(dav: string, keep: boolean) {
@@ -837,7 +853,7 @@ export class Store {
   }
   /** Přesune místní položky na server. */
   upload(kind: Remote['kind'], to: string) {
-    if (kind === 'events') this.change({ events: this.data.events.map(e => e.cal ? e : { ...e, cal: to }) }); else this.change({ people: this.data.people?.map(p => p.cal ? p : { ...p, cal: to }) })
+    if (kind === 'events') this.change({ events: this.data.events.map(e => e.cal ? e : { ...e, cal: to }) }); else if (kind === 'tasks') this.change({ tasks: this.data.tasks.map(t => t.cal ? t : { ...t, cal: to }) }); else this.change({ people: this.data.people?.map(p => p.cal ? p : { ...p, cal: to }) })
     void this.syncDav()
   }
 
@@ -1099,7 +1115,7 @@ export class Store {
     const { labels, rules, events, tasks, signatures, options, people } = this.data
     // Napojení na server platí jen pro tento počítač.
     const local = <T extends { cal?: string }>(l: T[] = []) => l.map(x => ({ ...x, cal: undefined }))
-    return JSON.stringify({ mailpoint: 1, labels, rules, events: local(events), tasks, signatures: signatures ?? [], templates: this.templates, options: options?.filter(o => o.id !== 'newCalendar' && o.id !== 'newBook') ?? [], people: local(people) }, null, 1)
+    return JSON.stringify({ mailpoint: 1, labels, rules, events: local(events), tasks: local(tasks), signatures: signatures ?? [], templates: this.templates, options: options?.filter(o => !['newCalendar', 'newBook', 'newTasks', 'davTasks', 'away'].includes(o.id)) ?? [], people: local(people) }, null, 1)
   }
   importSettings(text: string) {
     let d: Record<string, unknown>
@@ -1236,8 +1252,50 @@ export class Store {
     this.set({ event: undefined, occurrence: undefined }); this.soonDav()
   }
   addTask(title: string, due?: number, messageId?: string) {
-    this.change({ tasks: [...this.data.tasks, { id: uid(), title, due, done: false, messageId }] })
+    this.change({ tasks: [...this.data.tasks, { id: uid(), title, due, done: false, messageId, cal: this.home('tasks') }] }); this.soonDav()
     if (messageId) this.toast('Úkol vytvořen')
+  }
+  setTask(id: string, p: Partial<Task>) { this.change({ tasks: this.data.tasks.map(t => t.id === id ? { ...t, ...p } : t) }); this.soonDav() }
+  removeTask(id: string) { this.change({ tasks: this.data.tasks.filter(t => t.id !== id) }); this.soonDav() }
+
+  // Nepřítomnost
+  get away(): Away { return { ...AWAY, ...this.data.options?.find(o => o.id === 'away')?.value as Partial<Away> | undefined } }
+  /** Nové zapnutí začíná od začátku, takže odpověď dostane i ten, kdo ji měl minule. */
+  setAway(p: Partial<Away>) {
+    const old = this.away, fresh = p.on && !old.on
+    this.putOption('away', { ...old, ...p, ...(fresh && { since: Date.now(), told: {} }) })
+  }
+  /** Odpoví na nové zprávy. Komu, to se zapíše předem, aby po pádu nedostal odpověď dvakrát. */
+  private async awayReply(ids: string[]) {
+    for (const id of ids) {
+      const m = this.message(id), a = this.away
+      if (!m || !this.live || !awayFits(a, m) || a.known && !this.person(m.fromAddress)) continue
+      const who = m.fromAddress.toLowerCase(), told = (t: Record<string, number>) => this.putOption('away', { ...this.away, told: t })
+      told({ ...a.told, [who]: Date.now() }); await this.syncState(true)
+      try {
+        const r = await this.backend!.call<{ sent: boolean }>('mail.away', { id, subject: a.subject.trim() || AWAY.subject, text: a.text })
+        if (!r.sent) { const { [who]: _, ...rest } = this.away.told; told(rest) }
+      } catch (e) { if (e instanceof SignedOut) return this.problem(e); this.toast(`Automatická odpověď pro ${who} neodešla: ${say(e)}`) }
+    }
+  }
+
+  // Soubory se zprávami
+  async exportMail(ids: string[]) {
+    let last: { name: string; path?: string } | undefined, n = 0
+    try { for (const id of ids) { if (ids.length > 3) this.toast(`Ukládám zprávy: ${n + 1} z ${ids.length}`); last = await this.backend!.saveMessage!(id); n++ } }
+    catch (e) { return this.toast(`${n ? `Uloženo zpráv: ${n}. ` : ''}Další uložit nešlo: ${say(e)}`) }
+    if (last) this.toast(n === 1 ? `Uloženo do Stažených: ${last.name}` : `Uloženo do Stažených, zpráv: ${n}`, undefined, last.path && this.backend?.reveal ? { label: 'Ukázat', run: () => this.backend!.reveal!(last!.path!) } : undefined)
+  }
+  /** Nahraje soubory .eml a .mbox do složky na serveru. */
+  async importMail(files: { data: Uint8Array }[], account: string, folder: string, step: (done: number, all: number) => void) {
+    const list = files.flatMap(f => splitMail(f.data)), sum = { added: 0, same: 0, bad: 0 }; let done = 0
+    step(0, list.length)
+    for (const part of batches(list)) {
+      const r = await this.backend!.call<typeof sum>('mail.import', { account, folder, messages: part.map(base64) })
+      sum.added += r.added; sum.same += r.same; sum.bad += r.bad; done += part.length; step(done, list.length)
+    }
+    if (sum.added) void this.sync(true)
+    return sum
   }
   open(id: string) {
     const m = this.message(id)
