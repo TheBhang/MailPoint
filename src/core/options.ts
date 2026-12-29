@@ -16,7 +16,7 @@ export const OPTIONS = {
   // Kam na server se ukládají nové položky; prázdné je první možnost, 'local' jen tento počítač.
   newCalendar: '', newBook: '', newTasks: '',
   // Doplňky, bez zapnutí se nikde neukazují
-  mailFiles: false, davTasks: false,
+  mailFiles: false, davTasks: false, crypt: false, cryptSign: false,
 }
 export type Options = typeof OPTIONS
 export interface Option { id: string; value: unknown }

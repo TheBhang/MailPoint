@@ -1,0 +1,34 @@
+From: petr@b.example
+To: jan@a.example
+Subject: Cizi
+MIME-Version: 1.0
+Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="x"
+
+--x
+Content-Type: application/pgp-encrypted
+
+Version: 1
+--x
+Content-Type: application/octet-stream
+
+-----BEGIN PGP MESSAGE-----
+
+wcBMAwQ7lLgosArvAQf/Re5XCEyoVLFJWQGuN7m+K/bNbwDZ03P0A7Oc2KHIUvQA
+7ecElSdEOas5hwx9HZa42ShyTq5WvJ5KHtgg5oBblHNFOCuPr2s9e9hOSdnaChYc
+3jQHRlgtFmewDQpuiBD+4J9daJc9jbK3fWGrnqYRxE/yVUS9vWUAwM2POXfW7dMX
+FFixgUzYom+/YLQQnVit6s8JAxBLISuWpyVHZRz6XaINAyZ9E5+CBdINFmWDwDxP
+nYZMg/PXSc39ZjzvcEulmEs/UTPrO22EuEFTT8TLeRqZPnWE+ivPsD9RohaIgvBH
+E1VYJxTgfKkXNHxkHHymC2egZnfamyBLdxaHL4MlddLA+wG6TaeLaswhyFK8ji9T
+Dc3uHdPkdtKBf5OzkzT19tzVDHQrhFB2ijYQy7WAXNcGveTREOyC3BU3cJHtC0A1
+zkhgjmUvp+MLTvNlQwNAflz42Yzfoz5JVciZzDaJqqxfj1TJSJksLHoQSHws9dvQ
+4OXbFiOBJcbOIoFs5MVdcNH5tIJwxaNuOvbC67cH9Un/0djHmVioZ7SmUo7KuPla
+nUXmcG81AM2+jxjTXBHp7GujsapFb7CnXW0TE5FI50f5+WiBcmX4YxOB13hG4jem
+H6IcxOrYaPgmgYAS194KCOv3hHVXqjqwcXmhqyVxgn4Q5QO4xJUdWD9WV9/bEkyj
+mf5DJyN2jJZvnuBDQR4lVOIAkmQLemdUmASZFvOD1nXcBR4zCVW9kAmUmHj9h2XC
++XOd+nZCDuxmZWQTQ21cBSyK6piDOLWdEgnoLndJavtzMzH7Dx8hhYLaeeoyuyz4
+EmmJCFX2EByNOoNNJaNQysQnWRJSOXQGwPaa8is/RSjRcUze4+j5nBLYlXAFmAlz
+qVOY/XjkToy2ObmcTlPmBHR8PVrnAZPXwFqdRo7J5C5Yc6Yjgdz+92UBuYIW
+=7ZyD
+-----END PGP MESSAGE-----
+
+--x--

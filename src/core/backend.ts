@@ -8,7 +8,7 @@ export interface Backend {
   kind: 'app' | 'web'
   call<T = unknown>(method: string, params?: object): Promise<T>
   /** Vrátí název souboru a případně cestu, kterou jde ukázat ve složce. */
-  saveAttachment(id: string, index: number): Promise<{ name: string; path?: string }>
+  saveAttachment(id: string, index: number, open?: boolean): Promise<{ name: string; path?: string }>
   /** Uloží celou zprávu jako soubor .eml. */
   saveMessage?(id: string): Promise<{ name: string; path?: string }>
   /** Server hlásí změnu v doručené poště. */
@@ -40,7 +40,7 @@ export class SignedOut extends Error {}
 export const appBackend: Backend = {
   kind: 'app',
   call: async (method, params = {}) => reply(await invoke('call', { method, params }) as never),
-  saveAttachment: (id, index) => invoke('save_attachment', { id, index }),
+  saveAttachment: (id, index, open) => invoke('save_attachment', { id, index, open }),
   saveMessage: id => invoke('save_message', { id }),
   saveText: (name, text) => invoke('save_text', { name, text }),
   zoom: percent => void invoke('zoom', { percent }).catch(() => {}),
@@ -83,8 +83,8 @@ function saveFile(f: { name: string; data: string }) {
 export const webBackend: Backend & { login(password: string): Promise<void> } = {
   kind: 'web',
   call: async (method, params = {}) => (await post('/api/call', { method, params })).result,
-  saveAttachment: async (id, index) => {
-    return saveFile((await post('/api/call', { method: 'mail.attachment', params: { id, index } })).result)
+  saveAttachment: async (id, index, open) => {
+    return saveFile((await post('/api/call', { method: 'mail.attachment', params: { id, index, open } })).result)
   },
   saveMessage: async id => saveFile((await post('/api/call', { method: 'mail.export', params: { id } })).result),
   print: () => window.print(),

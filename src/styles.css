@@ -632,3 +632,8 @@ kbd{font:600 11px/1 var(--mono);color:var(--dim);border:1px solid var(--line);bo
 .extra .line label{display:flex;align-items:center;gap:8px;color:var(--dim)}
 .extra p{margin:0}
 .extra .set:last-of-type{border-bottom:0}
+.secure.good svg{color:#3fae6a}
+.secure.bad{color:var(--bad,#e2604f)}
+.protect{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 14px;border-bottom:1px solid var(--line)}
+.protect .btn.on{background:var(--on);border-color:var(--gold,currentColor);font-weight:600}
+.protect span{flex:1;min-width:160px;margin:0}

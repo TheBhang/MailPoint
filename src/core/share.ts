@@ -19,7 +19,7 @@ type Any = Record<string, unknown> & { id: string }
 
 const LISTS = ['labels', 'rules', 'events', 'tasks', 'signatures', 'templates', 'options', 'people'] as const
 /** Volby, které dávají smysl jen na jednom počítači. */
-const LOCAL = new Set(['zoom', 'background', 'newCalendar', 'newBook', 'newTasks', 'davTasks', 'away', 'calendarView'])
+const LOCAL = new Set(['zoom', 'background', 'newCalendar', 'newBook', 'newTasks', 'davTasks', 'away', 'crypt', 'cryptSign', 'calendarView'])
 const YEAR = 400 * 86_400_000
 /** Zápis nezávislý na pořadí klíčů. */
 export const canon = (x: unknown): string => Array.isArray(x) ? `[${x.map(canon).join()}]` : x && typeof x === 'object'

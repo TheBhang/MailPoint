@@ -140,3 +140,6 @@ export function download(name: string, text: string, type: string) {
 
 /** Znak MailPointu v barvě okolního textu. */
 export const Mark = ({ size = 20 }) => <svg width={size} height={size} viewBox="202 202 620 620" aria-hidden="true"><path d="M366 302H658A130 130 0 0 1 788 432V592A130 130 0 0 1 658 722H366A130 130 0 0 1 236 592V432A130 130 0 0 1 366 302ZM262 354 512 550 762 354" fill="none" stroke="currentColor" strokeWidth="58" strokeLinejoin="round" strokeLinecap="round" /></svg>
+
+/** Konec otisku klíče po čtveřicích, podle něj se klíče porovnávají. */
+export const keyMark = (mark = '') => mark.slice(-16).match(/.{4}/g)?.join(' ') ?? ''

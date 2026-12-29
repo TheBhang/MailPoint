@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bold, CalendarClock, ChevronDown, Eraser, FileText, Signature, Image, Italic, Link, List, ListOrdered, Minus, Paperclip, Send, Strikethrough, Trash2, Underline, X } from 'lucide-react'
+import { Bold, CalendarClock, ChevronDown, Eraser, FileText, Signature, Image, Italic, Link, List, ListOrdered, Minus, Paperclip, Send, Strikethrough, Trash2, Underline, X, Lock, ShieldCheck } from 'lucide-react'
 import { fmtDateTime, fold, recipientsOk, splitList, validRecipients } from './core/store'
 import { textToHtml } from './core/html'
 import type { Message } from './core/types'
@@ -83,6 +83,16 @@ export function Editor({ m, focus, put, max = 5, api }: { api?: React.RefObject<
   </>
 }
 
+/** Šifrování a podpis rozepsané zprávy. */
+function Protect({ m, put }: { m: Message; put: (p: Partial<Message>) => void }) {
+  const s = useStore(), way = s.cryptWay(m), own = s.keys.some(k => k.own && k.address === s.account(m.accountId)?.address.toLowerCase())
+  useEffect(() => { void s.loadKeys().catch(() => {}) }, [])
+  const text = way?.problem ?? (way?.encrypt ? 'Text i přílohy budou zašifrované, předmět zůstane čitelný.' : !own ? 'Účet ještě nemá vlastní klíč.' : '')
+  return <div className="protect"><button type="button" className={`btn small${m.encrypt ? ' on' : ''}`} aria-pressed={!!m.encrypt} onClick={() => put({ encrypt: !m.encrypt })}><Lock size={14} />Šifrovat</button>
+    <button type="button" className={`btn small${way?.sign ? ' on' : ''}`} aria-pressed={!!way?.sign} onClick={() => put({ sign: !way?.sign })}><ShieldCheck size={14} />Podepsat</button>
+    {text && <span className={way?.problem ? 'error' : 'dim'} role="status">{text}</span>}{!own && <button type="button" className="btn small" onClick={() => s.openPage('extras')}>Přidat klíč</button>}</div>
+}
+
 export function Compose() {
   const s = useStore(), m = s.message(s.ui.composeId)
   const [tried, setTried] = useState(false), [min, setMin] = useState(false), [wide, setWide] = useState(false), picker = useRef<HTMLInputElement>(null)
@@ -130,6 +140,7 @@ export function Compose() {
       {copy && <><AddressInput label="Kopie" value={m.cc} put={cc => put({ cc })} invalid={wrong(m.cc)} /><AddressInput label="Skrytá" value={m.bcc ?? ''} put={bcc => put({ bcc })} invalid={wrong(m.bcc)} /></>}
       {(wrong(m.to) || wrong(m.cc) || wrong(m.bcc)) && <p className="error">Některá adresa není platná. Více adres odděl čárkou.</p>}
       <label>Předmět<input value={m.subject} onChange={e => put({ subject: e.target.value })} /></label>
+      {s.live && (s.opt('crypt') || m.encrypt) && <Protect m={m} put={put} />}
       {(files.length > 0 || m.forwardOf && m.attachments.length > 0) && <div className="files">
         {m.forwardOf && m.attachments.map((a, i) => <span className="chip" key={`o${i}`}>{a.name}</span>)}
         {files.map((f, i) => <span className="chip" key={i}>{f.name}<button aria-label={`Odebrat ${f.name}`} onClick={() => { s.setFiles(m.id, files.filter((_, n) => n !== i)) }}><X size={12} /></button></span>)}

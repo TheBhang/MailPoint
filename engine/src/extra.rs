@@ -21,7 +21,7 @@ fn silent(m: &Message, own: &[String], account: &str) -> Option<&'static str> {
 }
 
 /// Konce řádků podle pravidel pošty.
-fn crlf(raw: &[u8]) -> Vec<u8> {
+pub(crate) fn crlf(raw: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(raw.len() + raw.len() / 40);
     for (i, b) in raw.iter().enumerate() {
         if *b == b'\n' && (i == 0 || raw[i - 1] != b'\r') { out.push(b'\r'); }

@@ -61,8 +61,8 @@ fn save_new(dir: &Path, name: &str, data: &[u8]) -> Res<PathBuf> {
 }
 
 #[tauri::command]
-async fn save_attachment(app: AppHandle, core: State<'_, Core>, id: String, index: usize) -> Res<Value> {
-    let v = core.engine.call("mail.attachment", json!({ "id": id, "index": index })).await.map_err(err)?;
+async fn save_attachment(app: AppHandle, core: State<'_, Core>, id: String, index: usize, open: Option<bool>) -> Res<Value> {
+    let v = core.engine.call("mail.attachment", json!({ "id": id, "index": index, "open": open })).await.map_err(err)?;
     let data = B64.decode(v["data"].as_str().unwrap_or("")).map_err(err)?;
     let path = save_new(&app.path().download_dir().map_err(err)?, v["name"].as_str().unwrap_or("priloha"), &data)?;
     Ok(json!({ "name": path.file_name().map(|n| n.to_string_lossy()), "path": path }))

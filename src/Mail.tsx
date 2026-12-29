@@ -1,17 +1,14 @@
 import { LOCALE } from './core/lang'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import {
-  Archive, ArrowLeft, CalendarCheck, CalendarPlus, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Hourglass, Inbox, Printer, UserPlus,
-  ListChecks, Mail as MailIcon, MailOpen, MailX, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, ListTree, Star, Tag, Trash2, X, Zap,
-} from 'lucide-react'
+import { Archive, ArrowLeft, CalendarCheck, CalendarPlus, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, FileText, Filter as FilterIcon, Flag, Folder as FolderIcon, FolderInput, FolderPlus, Forward, Hourglass, Inbox, Printer, UserPlus, ListChecks, Mail as MailIcon, MailOpen, MailX, MoreHorizontal, Paperclip, Pencil, Pin, Plus, RefreshCw, Reply, ReplyAll, Send, ShieldX, ListTree, Star, Tag, Trash2, X, Zap, Lock, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { summarize } from './core/assistant'
 import { occurrences, parseInvite, type Answer } from './core/calendar'
 import { bare } from './core/contacts'
 import { ROWS } from './core/options'
 import { fmtDateTime, parseView } from './core/store'
-import { FOLDERS, uid, type Filter, type Folder, type Message, type Role, type View } from './core/types'
+import { FOLDERS, uid, type Filter, type Folder, type Message, type Opened, type Role, type View } from './core/types'
 import { canPreview, Preview } from './Preview'
-import { Avatar, cleanHtml, dayKey, isPhone, laterTimes, look, prefs, Menu, Modal, Popup, Split, store, time, toInput, useStore, WAIT, type Item } from './ui'
+import { keyMark, Avatar, cleanHtml, dayKey, isPhone, laterTimes, look, prefs, Menu, Modal, Popup, Split, store, time, toInput, useStore, WAIT, type Item } from './ui'
 
 const icons: Record<Role, typeof Inbox> = { inbox: Inbox, sent: Send, drafts: FileText, archive: Archive, spam: ShieldX, trash: Trash2 }
 const Dot = ({ color }: { color: string }) => <span className="dot" style={{ background: color }} />
@@ -286,7 +283,7 @@ export function MessageList() {
 }
 
 /** Písma z Outlooku, která na Macu chybí, by prohlížeč nahradil patkovým. */
-const FALLBACK = ['Calibri', 'Aptos', 'Segoe UI'].map(f => `@font-face{font-family:"${f}";src:local("${f}"),local("Helvetica Neue"),local("Arial")}`).join('')
+const FALLBACK = ['Calibri', 'Aptos', 'Segoe UI'].map(f => `@font-face{font-family:"${f}";src:local("${f}"),local("Helvetica Neue"),local("Arial")}@font-face{font-family:"${f}";font-weight:700;src:local("${f} Bold"),local("HelveticaNeue-Bold"),local("Helvetica Neue Bold"),local("Arial Bold"),local("Arial-BoldMT")}`).join('')
 /** Dlouhý seznam příjemců se sbalí, ať nezabere půl okna. */
 function People({ list }: { list: string }) {
   const all = list.split(/,\s*/), [open, setOpen] = useState(false)
@@ -316,17 +313,32 @@ function leave(m: Message, u: Unsub) {
     store.backend!.call('mail.unsubscribeNow', { id: m.id }).then(() => { store.markOff(m.fromAddress); store.toast('Žádost o odhlášení odešla. Může trvat pár dní, než zprávy přestanou chodit.') }, e => store.toast(`Odhlášení se nepovedlo: ${e.message ?? e}`))
   } } })
 }
+/** Kdo zprávu podepsal a jestli byla šifrovaná. */
+function Secure({ m, o }: { m: Message; o: Opened }) {
+  const s = useStore(), good = o.signed === 'good', who = o.name || o.address
+  const text = o.signed === 'good' ? o.kind === 'smime' ? `Podepsáno: ${who}. Certifikát vydal ${o.issuer || '–'}, MailPoint vydavatele neověřuje.` : `Podepsáno: ${who}, klíč ${keyMark(o.mark)}.`
+    : o.signed === 'bad' ? 'Podpis nesedí. Zpráva se mohla cestou změnit.' : o.signed === 'other' ? `Zprávu podepsal někdo jiný než odesílatel: ${o.address || who}.` : o.signed === 'unknown' ? 'Podepsáno klíčem, který MailPoint nezná.' : ''
+  return <p className={`remote secure ${o.error || o.signed === 'bad' || o.signed === 'other' ? 'bad' : good ? 'good' : ''}`} role="status">{o.error || !text && !o.encrypted ? <ShieldAlert size={15} /> : o.encrypted ? <Lock size={15} /> : good ? <ShieldCheck size={15} /> : <ShieldAlert size={15} />}
+    <span>{o.error ?? [o.encrypted && 'Zašifrovaná zpráva.', text || o.encrypted && 'Bez podpisu, odesílatele nejde ověřit.'].filter(Boolean).join(' ')}</span>
+    {o.offer && <button className="btn small" onClick={() => s.set({ ask: { title: 'Použít nový klíč?', text: `${m.fromAddress} má jiný klíč než dřív. Nejdřív si to s odesílatelem ověř jinak než emailem, třeba po telefonu.`, label: 'Použít nový klíč', run: () => void s.addKey(o.offer!).catch(e => s.toast(String(e.message ?? e))) } })}>Použít nový klíč</button>}</p>
+}
 export function Reader() {
-  const s = useStore(), m = s.current
+  const s = useStore(), raw = s.current, m = raw && s.readable(raw)
   const [summary, setSummary] = useState<string>()
   const [snooze, setSnooze] = useState(false), [images, setImages] = useState<string>(), [peek, setPeek] = useState<{ id: string; i: number }>()
   const [full, setFull] = useState<{ id: string; text: string; html?: string | null; note?: string | null; error?: string }>()
+  const [safe, setSafe] = useState<{ id: string; o: Opened }>()
   // Rozepsané zprávy jsou jen v aplikaci, na serveru by se hledaly marně.
   const id = m?.id, draft = m?.folder === 'drafts'
   useEffect(() => {
     if (!id || draft || !store.live) return
     let on = true
-    store.backend!.call<{ text: string; html: string | null; note: string | null }>('mail.body', { id }).then(b => on && setFull({ id, ...b }), e => on && setFull({ id, text: '', error: String(e.message ?? e) }))
+    store.backend!.call<{ text: string; html: string | null; note: string | null }>('mail.body', { id }).then(async b => {
+      if (!on) return
+      setFull({ id, ...b }); setSafe(undefined)
+      const x = store.message(id), o = x && await store.openMail(x, b.text)
+      if (on && o) setSafe({ id, o })
+    }, e => on && setFull({ id, text: '', error: String(e.message ?? e) }))
     return () => { on = false }
   }, [id, draft])
   const [unsub, setUnsub] = useState<Unsub & { id: string }>(), ready = full?.id === id && !!full?.html && m?.folder !== 'sent' && m?.folder !== 'spam' && m?.folder !== 'trash'
@@ -338,10 +350,10 @@ export function Reader() {
   }, [id, ready])
   const style = look()
   if (!m) return <main className="reader blank">{style === 'focus' && s.ui.selection.length > 1 && <FocusBar />}{style === 'clean' && <Actions />}<MailIcon size={42} strokeWidth={1} /><p>{s.ui.selection.length > 1 ? `Vybráno zpráv: ${s.ui.selection.length}` : 'Vyber zprávu ze seznamu.'}</p></main>
-  const ids = [m.id], loaded = full?.id === m.id ? full : undefined, html = s.live && !s.opt('plain') ? draft ? m.html : loaded?.html : undefined
-  const download = (i: number) => s.live ? void s.backend!.saveAttachment(m.id, m.attachments[i].index ?? i).then(f => s.toast(`Uloženo do Stažených: ${f.name}`, undefined, f.path && s.backend?.reveal ? { label: 'Ukázat', run: () => s.backend!.reveal!(f.path!) } : undefined), e => s.toast(String(e.message ?? e))) : s.toast('Ukázková příloha nemá obsah.')
+  const ids = [m.id], sec = s.opened.get(m.id) ?? (safe?.id === m.id ? safe.o : undefined), loaded = full?.id !== m.id ? undefined : sec?.text !== undefined ? { ...full, text: sec.text, html: sec.html } : full, html = s.live && !s.opt('plain') ? draft ? m.html : loaded?.html : undefined
+  const download = (i: number) => s.live ? void s.backend!.saveAttachment(m.id, m.attachments[i].index ?? i, m.opened).then(f => s.toast(`Uloženo do Stažených: ${f.name}`, undefined, f.path && s.backend?.reveal ? { label: 'Ukázat', run: () => s.backend!.reveal!(f.path!) } : undefined), e => s.toast(String(e.message ?? e))) : s.toast('Ukázková příloha nemá obsah.')
   const thread = m.thread ? s.data.messages.filter(x => x.thread === m.thread && x.accountId === m.accountId && x.folder !== 'trash').sort((a, b) => a.date - b.date) : []
-  const trusted = prefs.get('trusted').split('\n'), show = images === m.id || (s.opt('images') === 'always' || trusted.includes(m.fromAddress.toLowerCase())) && m.folder !== 'spam'
+  const trusted = prefs.get('trusted').split('\n'), show = images === m.id || !sec?.encrypted && (s.opt('images') === 'always' || trusted.includes(m.fromAddress.toLowerCase())) && m.folder !== 'spam'
   const watch = s.watchOf(m), invite = m.attachments.findIndex(a => /\.ics$/i.test(a.name)), gone = s.data.options?.find(o => o.id === `off:${m.fromAddress.toLowerCase()}`)?.value as number | undefined
   const serverDraft = m.folder.startsWith('x:') && s.folderTitle(m.accountId, m.folder) === 'Koncepty na serveru'
   return <main className="reader" aria-label="Zpráva">
@@ -375,13 +387,14 @@ export function Reader() {
       : <button key={i} title="Uložit do Stažených" onClick={() => download(i)}><FileText size={14} />{a.name} <span className="dim">({a.size})</span></button>)}</div>}
     <div className="scroll">
       {summary === m.id && <div className="summary"><h3><ListTree size={14} />Hlavní body</h3><ul>{summarize({ ...m, body: loaded?.text || m.body }).map(x => <li key={x}>{x}</li>)}</ul><p className="dim">Věty jsou vybrané přímo ze zprávy.</p></div>}
+      {sec && <Secure m={m} o={sec} />}
       {(loaded?.error || loaded?.note) && <p className="error">{loaded.error ?? loaded.note}</p>}
       {watch && <p className="remote watch"><Hourglass size={14} />{watch.due ? `Do ${new Date(watch.until).toLocaleDateString(LOCALE)} nepřišla odpověď.` : `Čekáš na odpověď. Připomenutí přijde ${new Date(watch.until).toLocaleDateString(LOCALE)}.`}
         <button className="btn small" onClick={() => s.respond('reply', m, 'Dobrý den,\n\njen se připomínám se zprávou níže. Budu rád za odpověď.')}>Napsat připomenutí</button><button className="btn small" onClick={() => s.unwatch(watch.id)}>Už nehlídat</button></p>}
       {invite >= 0 && (s.live ? <InviteBox key={m.id} m={m} index={m.attachments[invite].index ?? invite} ready={!!loaded} /> : <p className="remote"><CalendarPlus size={14} />Zpráva obsahuje pozvánku.</p>)}
       {serverDraft && <p className="remote">Tohle je rozepsaná zpráva z jiného programu.<button className="btn small" onClick={() => s.newDraft({ accountId: m.accountId, to: m.to, cc: m.cc, subject: m.subject, body: loaded?.text ?? m.body })}>Pokračovat v psaní</button></p>}
       {html ? <>{!show && /(src|background)\s*=\s*["']?\s*(https?:)?\/\/|url\(\s*["']?(https?:)?\/\//i.test(html) && <p className="remote">Obrázky z internetu jsou skryté.<button className="btn small" onClick={() => setImages(m.id)}>Zobrazit</button>
-        {m.folder !== 'spam' && <button className="btn small" onClick={() => prefs.set('trusted', [...trusted, m.fromAddress.toLowerCase()].filter(Boolean).join('\n'))}>Vždy od odesílatele</button>}</p>}
+        {m.folder !== 'spam' && !sec?.encrypted && <button className="btn small" onClick={() => prefs.set('trusted', [...trusted, m.fromAddress.toLowerCase()].filter(Boolean).join('\n'))}>Vždy od odesílatele</button>}</p>}
         <HtmlMail html={html} images={show} /></> : <article style={s.opt('readSize') === 14 ? undefined : { fontSize: s.opt('readSize') }}>{loaded?.text || m.body || (loaded || draft || !s.live ? <span className="dim">Zpráva nemá žádný text.</span> : '')}</article>}
       {m.folder !== 'sent' && !draft && s.opt('chips') && unsub?.id !== m.id && invite < 0 && !/^(no-?reply|do-?not-?reply|neodpovidat|newsletter|mailer-daemon)/i.test(m.fromAddress) && <div className="replies">{replies(m).map(r => <button className="btn small" key={r.title} onClick={() => s.respond('reply', m, r.text)}>{r.title}</button>)}</div>}
     </div>
@@ -397,7 +410,7 @@ function InviteBox({ m, index, ready }: { m: Message; index: number; ready: bool
   useEffect(() => {
     if (!ready) return
     let on = true
-    s.backend!.call<{ data: string }>('mail.attachment', { id: m.id, index }).then(f => on && setText(new TextDecoder().decode(Uint8Array.from(atob(f.data), c => c.charCodeAt(0)))), () => {})
+    s.backend!.call<{ data: string }>('mail.attachment', { id: m.id, index, open: m.opened }).then(f => on && setText(new TextDecoder().decode(Uint8Array.from(atob(f.data), c => c.charCodeAt(0)))), () => {})
     return () => { on = false }
   }, [ready])
   const i = useMemo(() => text === undefined ? undefined : parseInvite(text), [text])

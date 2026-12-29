@@ -34,6 +34,8 @@ export interface Message {
   sendAt?: number; fileNames?: string[]
   /** Po kolika dnech bez odpovědi se připomenout. */
   watchDays?: number
+  /** Koncept: podepsat a zašifrovat. U přijaté zprávy `opened` znamená, že přílohy jsou z rozbalené zprávy. */
+  sign?: boolean; encrypt?: boolean; opened?: boolean
   /** Message-ID, stejné na všech počítačích. */
   mid?: string
   /** Společný identifikátor konverzace. */
@@ -77,3 +79,8 @@ export type View = string
 export type Filter = 'all' | 'unread' | 'flagged' | 'attachments'
 /** Bez crypto.randomUUID, které WebKit na starším macOS nemá. */
 export const uid = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')
+
+/** Klíč nebo certifikát: vlastní, nebo člověka, se kterým si píšeme. */
+export interface CryptKey { id: number; kind: 'pgp' | 'smime'; address: string; name: string; issuer: string; mark: string; expires: number | null; own: boolean }
+/** Výsledek rozbalení podepsané nebo šifrované zprávy. */
+export interface Opened { kind?: 'pgp' | 'smime'; encrypted?: boolean; signed?: 'good' | 'bad' | 'unknown' | 'other' | null; name?: string; issuer?: string; mark?: string; address?: string; offer?: string | null; subject?: string | null; text?: string; html?: string | null; files?: Attachment[]; error?: string }

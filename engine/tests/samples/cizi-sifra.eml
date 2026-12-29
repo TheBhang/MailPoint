@@ -1,0 +1,20 @@
+To: jan@a.example
+From: petr@b.example
+Subject: Cizi
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIAGCSqGSIb3DQEHA6CAMIACAQAxggFVMIIBUQIBADA5MCwxETAPBgNVBAMMCGph
+biBUZXN0MRcwFQYDVQQKDA5NYWlsUG9pbnQgVGVzdAIJALiR1UZPObmzMA0GCSqG
+SIb3DQEBAQUABIIBAEUVQ68XvaDXOtdssw8+9J8afmXO0z47aSKCPOOtw2nnwrz5
+kgCDGP+gtaiV4dLUDixtgwtsgumd2ouR/PSIMVX9RFBtgjF2IKTlo3RaUYYKmYOe
+c3+A1+KvO69bbG1daiSYPyJ7opEBJ6CzpzEOYBnW/wHEfLFDvNyGzkpmFByjY3jA
+qH8FD3UKK3z2OsD0JdLncK51A9bSyN3cRMgoJOJflxHGHmHFIb87gRxMUxAd3WCZ
+eunzMmvNfApwUqK9czpM9t8qwQE+OJyXKY0EpyVcvkcbGbjia46RbM8V7/l0c/h4
++Y2lBGTii4E71iKej79ET1fX3TT3OVSS5x9ND8YwgAYJKoZIhvcNAQcBMB0GCWCG
+SAFlAwQBKgQQSsKtdAG7ZZ4h1dqfTGXQQaCABDBOoAuTvvshxdqc+OA/yQy0dvH2
+bxDBlQe9Q5shO30lyyHWDjX8EBQ7YQMyE2l8dfUEEL4KG2lHtThwbnKa4R8MIi8A
+AAAAAAAAAAAA
+

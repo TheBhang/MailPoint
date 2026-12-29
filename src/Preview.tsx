@@ -45,7 +45,7 @@ export function Preview({ m, index, go, save, close }: { m: Message; index: numb
   useEffect(() => { box.current?.focus() }, [])
   useEffect(() => {
     let on = true; setData(undefined); setError('')
-    store.backend!.call<{ data: string }>('mail.attachment', { id: m.id, index: a.index ?? index }).then(f => on && setData(Uint8Array.from(atob(f.data), c => c.charCodeAt(0))), e => on && setError(String(e.message ?? e)))
+    store.backend!.call<{ data: string }>('mail.attachment', { id: m.id, index: a.index ?? index, open: m.opened }).then(f => on && setData(Uint8Array.from(atob(f.data), c => c.charCodeAt(0))), e => on && setError(String(e.message ?? e)))
     return () => { on = false }
   }, [m.id, index])
   const [url, setUrl] = useState<string>()

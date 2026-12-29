@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import enEngine from '../../lang/en.engine.json'
-import en from '../../lang/en.json'
-import { strings } from '../../lang/strings.js'
-import { translateEngine } from './lang'
+import enEngine from './en.engine.json'
+import en from './en.json'
+import { strings } from './strings.js'
+import { translateEngine } from '../src/core/lang'
 
 const CZECH = /[ěščřžýáíéúůťďňó]/i, VISIBLE = /^@(title|label|aria-label|placeholder|name|note|alt)$/
 /** Stejné v obou jazycích nebo věc, která se nepřekládá. */
@@ -32,7 +32,7 @@ describe('Angličtina', () => {
     expect(translateEngine('NO [AUTH] failed')).toBe('NO [AUTH] failed')
   })
   it('obalí text, složený text i vložený výraz', async () => {
-    const { translate } = await import('../../lang/strings.js'), out = (translate({ 'Ahoj {0}': 'Hi {0}', Zpět: 'Back', a: 'b' }) as any).transform("const x = `Ahoj ${y ? 'Zpět' : ''}`, o = { a: 1 }", '/p/src/x.ts').code
+    const { translate } = await import('./strings.js'), out = (translate({ 'Ahoj {0}': 'Hi {0}', Zpět: 'Back', a: 'b' }) as any).transform("const x = `Ahoj ${y ? 'Zpět' : ''}`, o = { a: 1 }", '/p/src/x.ts').code
     expect(out).toContain(`__t("Ahoj {0}", (y ? __t("Zpět") : ''))`); expect(out).toContain('{ a: 1 }')
   })
 })

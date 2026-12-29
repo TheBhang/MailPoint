@@ -1,9 +1,12 @@
 //! Poštovní motor MailPointu. Rozhraní je jediná metoda `call`.
+mod crypt;
 mod dav;
 mod extra;
 mod imap;
 mod share;
 mod oauth;
+mod openpgp;
+mod smime;
 mod spell;
 pub mod vault;
 
@@ -66,6 +69,10 @@ struct Outgoing {
     #[serde(default)] calendar: Option<String>,
     /// Automatická odpověď; označí se, aby na ni jiný robot neodpovídal.
     #[serde(default)] auto: bool,
+    /// Podpis a šifrování: „pgp“ nebo „smime“.
+    #[serde(default)] crypt: Option<String>, #[serde(default)] sign: bool, #[serde(default)] encrypt: bool,
+    /// Přeposílaná zpráva se má nejdřív dešifrovat.
+    #[serde(default)] opened: bool,
 }
 #[derive(Deserialize)]
 struct OutFile { name: String, data: String }
@@ -113,6 +120,7 @@ impl Engine {
             CREATE TABLE IF NOT EXISTS dav(id TEXT PRIMARY KEY, config TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS share(id INTEGER PRIMARY KEY CHECK(id=1), account TEXT NOT NULL, json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL, json TEXT NOT NULL);")?;
+        db.execute_batch(crypt::TABLE)?;
         // Sloupec přibyl později; starší data zůstanou a u starších zpráv se hlavička dočte při otevření.
         if db.prepare("SELECT unsub FROM messages LIMIT 0").is_err() { db.execute_batch("ALTER TABLE messages ADD COLUMN unsub TEXT;")?; }
         let oauth_base = std::env::var("MP_TEST_OAUTH").ok().filter(|_| allow_insecure_local).unwrap_or(MICROSOFT.into());
@@ -154,10 +162,16 @@ impl Engine {
             "mail.export" => { let (name, data) = self.export(&text("id")?).await?; Ok(json!({ "name": name, "data": B64.encode(data) })) }
             "mail.import" => self.import(&text("account")?, &text("folder")?, serde_json::from_value(p["messages"].clone())?).await,
             "mail.away" => self.away(&text("id")?, &text("subject")?, &text("text")?).await,
+            "mail.open" => self.open_mail(&text("id")?).await,
+            "crypt.list" => self.keys(),
+            "crypt.create" => self.key_create(&text("account")?),
+            "crypt.import" => self.key_import(&B64.decode(text("data")?).context("Poškozený soubor")?, p["password"].as_str()),
+            "crypt.export" => self.key_export(p["id"].as_i64().context("Klíč nenalezen")?, p["password"].as_str()),
+            "crypt.remove" => { self.db.lock().unwrap().execute("DELETE FROM keys WHERE id=?", [p["id"].as_i64()])?; Ok(Value::Null) }
             "mail.unsubscribeNow" => self.unsubscribe(&text("id")?).await,
             "mail.attachment" => {
                 let index = p["index"].as_u64().context("Chybí příloha")? as usize;
-                let f = self.files(&text("id")?).await?.into_iter().nth(index).context("Příloha nenalezena")?;
+                let f = self.files(&text("id")?, p["open"] == true).await?.into_iter().nth(index).context("Příloha nenalezena")?;
                 Ok(json!({ "name": f.0, "data": B64.encode(f.1) }))
             }
             "contacts.list" => {
@@ -587,8 +601,9 @@ impl Engine {
     }
 
     /// Název, obsah a zda jde o obrázek vložený do textu.
-    async fn files(&self, id: &str) -> Result<Vec<(String, Vec<u8>, bool)>> {
-        let raw = self.raw(id).await?;
+    async fn files(&self, id: &str, open: bool) -> Result<Vec<(String, Vec<u8>, bool)>> {
+        let mut raw = self.raw(id).await?;
+        if open { if let Some(inner) = self.unwrap(&raw)?.inner { raw = inner; } }
         let m = MessageParser::default().parse(&raw).context("Zprávu nejde přečíst")?;
         let html = html_of(&m).unwrap_or_default();
         Ok(m.attachments().enumerate().map(|(i, p)| (file_name(p.attachment_name(), i), p.decoded().into_owned(), is_inline(&p, &html))).collect())
@@ -722,7 +737,7 @@ impl Engine {
     async fn send(&self, o: Outgoing) -> Result<Value> {
         let a = self.account(&o.account_id)?;
         let mut files: Vec<(String, Vec<u8>)> = vec![];
-        if let Some(id) = &o.forward_of { files = self.files(id).await?.into_iter().filter(|f| !f.2).map(|f| (f.0, f.1)).collect(); }
+        if let Some(id) = &o.forward_of { files = self.files(id, o.opened).await?.into_iter().filter(|f| !f.2).map(|f| (f.0, f.1)).collect(); }
         for f in o.files { files.push((f.name, B64.decode(f.data).context("Poškozená příloha")?)); }
         let mine = format!("{}@{}", new_id(), a.address.rsplit('@').next().unwrap_or("mailpoint"));
         let from = Mailbox::new(Some(a.full_name.clone()).filter(|n| !n.is_empty()), a.address.parse()?);
@@ -758,7 +773,10 @@ impl Engine {
             }
         };
         let body = files.into_iter().try_fold(body, |m, (name, data)| Ok::<_, anyhow::Error>(m.singlepart(Attachment::new(name).body(data, ContentType::parse("application/octet-stream")?))))?;
-        let message = b.multipart(body).context("Chybí příjemce")?;
+        let message = match &o.crypt {
+            Some(kind) if o.sign || o.encrypt => self.protect(b, body, kind, &a, (o.sign, o.encrypt), split(&o.to).chain(split(&o.cc)), split(&o.bcc))?,
+            _ => b.multipart(body).context("Chybí příjemce")?,
+        };
         let secret = self.secret(&a).await?;
         tokio::time::timeout(Duration::from_secs(180), smtp(&a, &secret)?.send(message.clone())).await
             .map_err(|_| anyhow!("Odesílání trvalo příliš dlouho. Než to zkusíš znovu, ověř složku Odeslané."))?

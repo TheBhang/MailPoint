@@ -10,7 +10,7 @@ import { syncRemote, type Host as DavHost } from './dav'
 import { fillTemplate, TEMPLATES } from './assistant'
 import { htmlToText, signatureHtml, textToHtml } from './html'
 import { FONTS, OPTIONS, type Options } from './options'
-import type { Account, CalendarEvent, Contact, Filter, Guest, Folder, FolderInfo, MailData, Message, OutFile, Person, Remote, Role, Rule, RuleField, Signature, Task, Template, View, Watch } from './types'
+import type { Account, CalendarEvent, Contact, Filter, Guest, Folder, FolderInfo, MailData, Message, OutFile, Person, Remote, Role, Rule, RuleField, Signature, Task, Template, View, Watch, CryptKey, Opened } from './types'
 import { FOLDERS, uid } from './types'
 
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -77,6 +77,9 @@ export class Store {
   /** Původní HTML citované zprávy. Do sdíleného stavu nepatří, v případě potřeby se načte znovu. */
   quotes = new Map<string, string>()
   contacts: Contact[] = []
+  keys: CryptKey[] = []
+  /** Rozbalené šifrované zprávy jsou jen v paměti, na disk se neukládají. */
+  opened = new Map<string, Opened | null>()
   /** Nastavuje rozhraní: vyčistí cizí HTML před odesláním a rozhodne o upozornění. */
   clean: (html: string) => string = () => ''
   /** Rozhraní zapne zdržení před odesláním a trvalé uložení příloh. */
@@ -457,13 +460,17 @@ export class Store {
   private async deliver(m: Message) {
     this.set({ sending: true })
     try {
+      if (this.opt('crypt')) await this.loadKeys()
+      const way = this.cryptWay(m)
+      // Nikdy neposlat nezašifrované to, co mělo být šifrované.
+      if (way?.problem) throw new Error(way.problem)
       const quote = m.quoteText ? await this.quote(m) : ''
       const text = m.quoteText ? `${m.body.trimEnd()}\n\n${m.quoteText}` : m.body
       const html = m.html === undefined ? undefined : `<div style="font-family:${FONTS[this.opt('font')]?.css ?? FONTS.system.css};font-size:${this.opt('fontSize')}px">${this.clean(m.html)}</div>${quote ? `<br><div>${textToHtml(this.quoteHead(m))}</div><blockquote style="margin:8px 0 0;padding-left:12px;border-left:2px solid #bbb">${quote}</blockquote>` : ''}`
       const join = (x = '') => splitList(x).join(', '), own = this.account(m.accountId)?.address
       const bcc = join(m.bcc) + (this.opt('bccSelf') && own ? `${m.bcc?.trim() ? ', ' : ''}${own}` : '')
       const r = await this.backend!.call<{ warning?: string; thread?: string }>('mail.send', {
-        accountId: m.accountId, to: join(m.to), cc: join(m.cc), bcc, subject: m.subject, body: text, html, replyTo: m.replyTo, forwardOf: m.forwardOf, files: this.files.get(m.id) ?? [],
+        accountId: m.accountId, to: join(m.to), cc: join(m.cc), bcc, subject: m.subject, body: text, html, replyTo: m.replyTo, forwardOf: m.forwardOf, files: this.files.get(m.id) ?? [], opened: m.opened, ...way && { crypt: way.kind, sign: way.sign, encrypt: way.encrypt },
       })
       this.setFiles(m.id, []); this.quotes.delete(m.id)
       this.change({ messages: this.data.messages.filter(x => x.id !== m.id) })
@@ -486,7 +493,7 @@ export class Store {
     if (ready !== undefined) return ready
     const source = m.replyTo ?? m.forwardOf
     let html = ''
-    if (this.live && source) {
+    if (this.live && source && !m.opened) {
       const b = await this.backend!.call<{ text: string; html: string | null }>('mail.body', { id: source }).catch(() => undefined)
       if (b) html = b.html ? this.clean(b.html) : textToHtml(b.text)
     }
@@ -916,7 +923,7 @@ export class Store {
   }
 
   // Psaní
-  newDraft(d: Partial<Message> = {}) {
+  newDraft(d: Partial<Message> = {}): string {
     const { kind, a } = parseView(this.ui.view)
     const accountId = d.accountId ?? (kind === 'folder' ? a : (this.account(this.opt('defaultAccount')) ?? this.data.accounts[0]).id), account = this.account(accountId)
     const signature = this.signatureFor(accountId, d.replyTo || d.forwardOf ? 'reply' : 'new'), sign = signatureHtml(signature)
@@ -930,30 +937,38 @@ export class Store {
     this.change({ messages: [...this.data.messages, m] })
     this.compose(m.id)
     this.loadContacts()
+    return m.id
   }
   /** Seznam nese jen začátek textu, do citace je potřeba celý. */
   respond(kind: 'reply' | 'all' | 'forward', m: Message, text = '') {
     if (!this.live) return this.write(kind, m, text)
+    const o = this.opened.get(m.id)
+    if (o?.text !== undefined) {
+      const id = this.write(kind, { ...this.readable(m), body: o.text }, text)
+      if (o.encrypted && id) this.update([id], () => ({ encrypt: true }))
+      if (id) this.quotes.set(id, o.html ? this.clean(o.html) : textToHtml(o.text))
+      return
+    }
     this.backend!.call<{ text: string; html: string | null }>('mail.body', { id: m.id }).then(b => {
       this.write(kind, { ...m, body: b.text }, text)
       if (this.ui.composeId) this.quotes.set(this.ui.composeId, b.html ? this.clean(b.html) : textToHtml(b.text))
     }, e => this.toast(say(e)))
   }
-  private write(kind: 'reply' | 'all' | 'forward', m: Message, text: string) {
+  private write(kind: 'reply' | 'all' | 'forward', m: Message, text: string): string | undefined {
     const own = this.data.accounts.map(a => a.address.toLowerCase())
     const prefix = kind === 'forward' ? 'Fwd:' : 'Re:'
     const subject = m.subject.toLowerCase().startsWith(prefix.toLowerCase()) ? m.subject : `${prefix} ${m.subject}`
     // Koncepty se ukládají při psaní, dlouhá citace by je zbytečně zdržovala.
     const body = m.body.slice(0, 50_000)
     if (kind === 'forward') return this.newDraft({
-      accountId: m.accountId, subject, attachments: m.attachments, forwardOf: m.id, body: text,
+      accountId: m.accountId, subject, attachments: m.attachments, forwardOf: m.id, opened: m.opened, body: text,
       quoteText: `---------- Přeposlaná zpráva ----------\nOd: ${m.fromName} <${m.fromAddress}>\nDatum: ${fmtDateTime(m.date)}\nPředmět: ${m.subject}\nKomu: ${m.to}\n\n${body}`,
     })
     // U vlastní odeslané zprávy odpovídáme původnímu příjemci.
     const primary = own.includes(m.fromAddress.toLowerCase()) ? splitList(m.to) : [m.fromAddress]
     const rest = kind === 'reply' ? [] : [...splitList(m.to), ...splitList(m.cc)].filter(x => !own.includes(x.toLowerCase()) && !primary.includes(x))
-    this.newDraft({
-      accountId: m.accountId, replyTo: m.id, subject, to: primary.join(', '), cc: [...new Set(rest)].join(', '), body: text,
+    return this.newDraft({
+      accountId: m.accountId, replyTo: m.id, opened: m.opened, subject, to: primary.join(', '), cc: [...new Set(rest)].join(', '), body: text,
       quoteText: !this.opt('quote') ? undefined : `${fmtDateTime(m.date)}, ${m.fromName} <${m.fromAddress}>:\n\n${body.split('\n').map(l => `> ${l}`).join('\n')}`,
     })
   }
@@ -1002,6 +1017,8 @@ export class Store {
     if (!m || !recipientsOk(m)) return false
     const doubt = this.opt('warnSubject') && !m.subject.trim() ? 'Zpráva nemá předmět.' : this.opt('warnFiles') && /přílo[hz]|attach/i.test(m.body) && !this.files.get(id)?.length && !(m.forwardOf && m.attachments.length) ? 'V textu píšeš o příloze, ale žádná není přidaná.' : ''
     if (doubt && !sure) { this.set({ ask: { title: 'Odeslat i tak?', text: doubt, label: 'Odeslat', run: () => this.send(id, true, at) } }); return true }
+    const way = this.live ? this.cryptWay(m) : undefined
+    if (way?.problem) { this.toast(way.problem); return true }
     if (!this.live) {
       this.update([id], m => ({ folder: 'sent', date: Date.now(), thread: m.thread ?? m.id }))
       if (m.watchDays) this.watch(this.message(id)!, m.watchDays)
@@ -1116,7 +1133,7 @@ export class Store {
     const { labels, rules, events, tasks, signatures, options, people } = this.data
     // Napojení na server platí jen pro tento počítač.
     const local = <T extends { cal?: string }>(l: T[] = []) => l.map(x => ({ ...x, cal: undefined }))
-    return JSON.stringify({ mailpoint: 1, labels, rules, events: local(events), tasks: local(tasks), signatures: signatures ?? [], templates: this.templates, options: options?.filter(o => !['newCalendar', 'newBook', 'newTasks', 'davTasks', 'away'].includes(o.id)) ?? [], people: local(people) }, null, 1)
+    return JSON.stringify({ mailpoint: 1, labels, rules, events: local(events), tasks: local(tasks), signatures: signatures ?? [], templates: this.templates, options: options?.filter(o => !['newCalendar', 'newBook', 'newTasks', 'davTasks', 'away', 'crypt', 'cryptSign'].includes(o.id)) ?? [], people: local(people) }, null, 1)
   }
   importSettings(text: string) {
     let d: Record<string, unknown>
@@ -1278,6 +1295,43 @@ export class Store {
         if (!r.sent) { const { [who]: _, ...rest } = this.away.told; told(rest) }
       } catch (e) { if (e instanceof SignedOut) return this.problem(e); this.toast(`Automatická odpověď pro ${who} neodešla: ${say(e)}`) }
     }
+  }
+
+  // Podepsané a šifrované zprávy
+  async loadKeys() { if (this.live) { this.keys = await this.backend!.call<CryptKey[]>('crypt.list'); this.set({}) } }
+  /** Zpráva po rozbalení: skutečný předmět a přílohy. */
+  readable(m: Message): Message { const o = this.opened.get(m.id); return o?.files ? { ...m, subject: o.subject || m.subject, attachments: o.files, opened: true } : m }
+  /** Rozbalí zprávu, pokud vypadá jako podepsaná nebo šifrovaná. */
+  async openMail(m: Message, text: string) {
+    if (!this.live || !this.opt('crypt') || this.opened.get(m.id) || !/-----BEGIN PGP/.test(text) && !m.attachments.some(a => /\.(p7[msc]|asc|pgp|gpg|sig)$|^priloha-\d+$/i.test(a.name))) return
+    const o = await this.backend!.call<Opened | null>('mail.open', { id: m.id }).catch((e): Opened => ({ error: say(e) }))
+    // Co se nepovedlo, zkusí se při dalším otevření znovu, třeba už s klíčem.
+    if (!o?.error) this.opened.set(m.id, o)
+    return o ?? undefined
+  }
+  /** Přidá klíč ze souboru. Vrátí `false`, když je potřeba heslo. */
+  async addKey(data: string, password?: string) {
+    const r = await this.backend!.call<{ locked?: boolean; added?: string[] }>('crypt.import', { data, password })
+    if (r.locked) return false
+    this.opened.clear(); await this.loadKeys()
+    this.toast(`Klíč přidaný: ${[...new Set(r.added)].join(', ')}`)
+    return true
+  }
+  /** Jakým způsobem zpráva odejde a co jí chybí. */
+  cryptWay(m: Message): { kind: CryptKey['kind']; sign: boolean; encrypt: boolean; problem?: string } | undefined {
+    const encrypt = !!m.encrypt, sign = m.sign ?? (this.opt('crypt') && this.opt('cryptSign'))
+    if (!encrypt && !sign) return
+    if (!this.opt('crypt')) return encrypt || m.sign ? { kind: 'pgp', sign, encrypt, problem: 'Šifrování je vypnuté v nastavení na stránce Doplňky.' } : undefined
+    const me = this.account(m.accountId)?.address.toLowerCase() ?? '', good = (k: CryptKey) => !k.expires || k.expires > Date.now()
+    const has = (kind: string, address: string, own?: boolean) => this.keys.some(k => k.kind === kind && k.address === address && good(k) && (!own || k.own))
+    const people = [...new Set([m.to, m.cc, m.bcc ?? ''].flatMap(splitList).map(x => bare(x).toLowerCase()))].filter(x => x !== me)
+    const ways = (['pgp', 'smime'] as const).filter(kind => has(kind, me, true)).map(kind => ({ kind, missing: people.filter(p => !has(kind, p)) }))
+    if (!ways.length) return m.encrypt || m.sign ? { kind: 'pgp', sign, encrypt, problem: `Účet ${me} nemá vlastní klíč. Přidáš ho v nastavení na stránce Doplňky.` } : undefined
+    // Podpis S/MIME ukážou i Outlook a Apple Mail, šifrovat jde tím, na co mají klíč všichni.
+    const best = ways.sort((a, b) => a.missing.length - b.missing.length || (encrypt ? 0 : a.kind === 'smime' ? -1 : 1))[0]
+    if (!encrypt) return { kind: best.kind, sign, encrypt }
+    const hidden = splitList(m.bcc ?? '').some(x => bare(x).toLowerCase() !== me)
+    return { kind: best.kind, sign, encrypt, problem: hidden ? 'Šifrovanou zprávu nejde poslat skrytým příjemcům.' : best.missing.length ? `Chybí klíč pro: ${best.missing.join(', ')}` : undefined }
   }
 
   // Soubory se zprávami
